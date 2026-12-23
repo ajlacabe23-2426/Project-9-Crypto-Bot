@@ -40,6 +40,8 @@
     "research:evidence": "node scripts/starnet-three-level-evidence.mjs",
     "research:reproduce": "node scripts/starnet-reproduce-research.mjs",
     "research:claims": "node scripts/starnet-review-claims.mjs",
-    "research:learn": "node scripts/starnet-learn-methodology.mjs"
+    "research:learn": "node scripts/starnet-learn-methodology.mjs",
+    "crypto:inspect": "node scripts/inspect-public-crypto-candles.mjs",
+    "research:crypto": "node scripts/research-crypto-history.mjs"
   }
 }
