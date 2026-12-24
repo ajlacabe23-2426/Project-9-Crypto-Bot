@@ -43,3 +43,5 @@ The production gate remains `NO_GO`. Any future paper or live execution requires
 ## Maintenance
 
 To use a newer reviewed candidate, inspect its changes and run `git fetch` followed by a deliberate fast-forward update on a clean checkout. Reports are ignored by Git. Back up private reports only to an approved location. This setup creates no DigitalOcean resources or paid services.
+
+For a separate opt-in forward journal using both markets, see the [paper observer runbook](CRYPTO_PAPER_OBSERVER.md). The historical commands above remain one-shot.
