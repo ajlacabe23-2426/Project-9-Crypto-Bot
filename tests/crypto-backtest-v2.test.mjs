@@ -137,3 +137,34 @@ test('benchmark uses identical date window and cost contract',()=>{
   close(r.benchmark.metrics.totalReturnPct,ref.cashOutlayReturnPct);
   assert.equal(r.benchmark.metrics.marketExposurePct,100);
 });
+
+test('Kraken scientific-notation volume parses inside and before selected range',()=>{
+  const b=fixture(61);
+  const lines=csv(b).trimEnd().split('\n');
+  for(const i of [0,10]){
+    const fields=lines[i].split(',');
+    fields[5]='3.811e-05';
+    lines[i]=fields.join(',');
+  }
+  const text=lines.join('\n')+'\n';
+  const range={from:b[1].date,through:b.at(-1).date};
+  const result=parseKrakenDailyCsv(text,range);
+  assert.equal(result.length,60);
+  assert.equal(result[9].volumeBaseUnits,0.00003811);
+  assert.equal(result[0].date,b[1].date);
+});
+test('scientific-volume grammar fails closed on malformed or unrepresentable values',()=>{
+  const b=fixture(),range={from:b[0].date,through:b.at(-1).date};
+  for(const bad of ['-3e-5','3e','3e--5','NaN','Infinity','1e999','1e-9999','0x10',' 3e-5']){
+    const lines=csv(b).trimEnd().split('\n');
+    const fields=lines[10].split(',');
+    fields[5]=bad;
+    lines[10]=fields.join(',');
+    assert.throws(()=>parseKrakenDailyCsv(lines.join('\n'),range),/Invalid Kraken/);
+  }
+  const lines=csv(b).trimEnd().split('\n');
+  const fields=lines[10].split(',');
+  fields[1]='1e2';
+  lines[10]=fields.join(',');
+  assert.throws(()=>parseKrakenDailyCsv(lines.join('\n'),range),/Invalid Kraken/);
+});
