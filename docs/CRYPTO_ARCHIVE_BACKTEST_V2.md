@@ -13,7 +13,7 @@ BTCUSD_1440.csv or ETHUSD_1440.csv). The operator must verify pair, source,
 archive integrity, rights and that every requested UTC daily candle has closed.
 The completed-through date is an operator assertion, not a provider attestation.
 A filename alone does not authenticate the pair. CSV must be headerless, ordered,
-with Unix seconds, open, high, low, close, volume, trades. Missing days in the
+with Unix seconds, open, high, low, close, volume, trades. Scientific notation is accepted for finite nonnegative volume only (nonzero underflow is rejected). Missing days in the
 selected range cause rejection; missing older days outside it do not. No data
 download, interpolation or overwrite occurs.
 
