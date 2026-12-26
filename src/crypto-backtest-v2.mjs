@@ -32,10 +32,19 @@ export function parseKrakenDailyCsv(text,{from,through}){
   if(typeof text!=='string'||text.length>2_000_000)throw Error('CSV exceeds research bound');
   const bars=[];
   const decimal=/^(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)$/;
+  // Kraken may serialize very small base-unit volumes in scientific notation.
+  // Only the volume field gets the additional lexical form; dates, trades and
+  // prices retain their existing grammar. Refuse overflow and nonzero underflow.
+  const volumeDecimal=/^(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/;
+  function validVolume(raw){
+    if(!volumeDecimal.test(raw))return false;
+    const n=Number(raw);
+    return Number.isFinite(n)&&n>=0&&(n!==0||!/[1-9]/.test(raw.split(/[eE]/)[0]));
+  }
   let prev=-1;
   for(const line of text.trimEnd().split(/\r?\n/)){
     const r=line.split(',');
-    if(r.length!==7||!/^\d+$/.test(r[0])||!r.slice(1,6).every(x=>decimal.test(x))||!/^\d+$/.test(r[6]))
+    if(r.length!==7||!/^\d+$/.test(r[0])||!r.slice(1,5).every(x=>decimal.test(x))||!validVolume(r[5])||!/^\d+$/.test(r[6]))
       throw Error('Invalid Kraken OHLCVT CSV row');
     const t=Number(r[0]);
     if(!Number.isSafeInteger(t)||t%86400||t<=prev||!Number.isSafeInteger(Number(r[6])))
