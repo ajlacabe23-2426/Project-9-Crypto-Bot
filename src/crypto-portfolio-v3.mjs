@@ -1,0 +1,146 @@
+/** Offline shared cash allocation study. No broker, scheduling or execution adapter. */
+import {createHash} from 'node:crypto';
+import {classifyDailyBreakoutAt,BREAKOUT_STRATEGY_ID} from './daily-breakout-research.mjs';
+import {modeledReturns,RETURN_CONTRACT} from './research-return-contract.mjs';
+import {validateDailyBars,riskMetrics} from './crypto-backtest-v2.mjs';
+const PAIRS=Object.freeze(['BTC/USD','ETH/USD']);
+const finitePositive=x=>Number.isFinite(x)&&x>0;
+const fraction=x=>finitePositive(x)&&x<=1;
+const sum=xs=>xs.reduce((a,b)=>a+b,0);
+const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
+const WARMUP=49;
+export const PORTFOLIO_ENGINE='P9_SHARED_CASH_PORTFOLIO_V3';
+
+export function backtestPortfolioV3(input,options={}){
+  const {completedThrough,evaluationFrom=null,evaluationThrough=completedThrough,
+    sourceKind='ARCHIVE_UNVERIFIED',startingCapital=10000,perAssetAllocation=.25,
+    maxPortfolioExposure=.5,maxDrawdownPct=15,holdingBars=5,feeBps=10,slippageBps=10}=options;
+  if(!input||Object.keys(input).sort().join(',')!==PAIRS.join(',')||
+     !['ARCHIVE_UNVERIFIED','SYNTHETIC'].includes(sourceKind)||
+     !finitePositive(startingCapital)||!fraction(perAssetAllocation)||!fraction(maxPortfolioExposure)||
+     !finitePositive(maxDrawdownPct)||maxDrawdownPct>100||
+     !Number.isSafeInteger(holdingBars)||holdingBars<1||holdingBars>30)
+    throw Error('Invalid shared portfolio configuration');
+  const costs={feeBps,slippageBps};
+  modeledReturns(1,1,costs);
+  const bars=Object.fromEntries(PAIRS.map(p=>[p,validateDailyBars(input[p],completedThrough)]));
+  const clock=bars[PAIRS[0]];
+  if(bars[PAIRS[1]].length!==clock.length||clock.some((b,i)=>b.date!==bars[PAIRS[1]][i].date))
+    throw Error('Asset calendars must align exactly');
+  const start=evaluationFrom===null?WARMUP:clock.findIndex(b=>b.date===evaluationFrom);
+  const end=clock.findIndex(b=>b.date===evaluationThrough);
+  if(start<WARMUP||end<start)throw Error('Evaluation needs exact boundaries and warmup');
+  let cash=startingCapital,peak=startingCapital,halted=false,haltDate=null,exposed=0,censoredSignals=0;
+  const positions=new Map(),pending=new Map(),daily=[],trades=[],events=[];
+  const valuation=(i,field)=>{
+    const values=Object.fromEntries(PAIRS.map(p=>{
+      const pos=positions.get(p);
+      const value=pos?pos.units*modeledReturns(pos.entryOpen,bars[p][i][field],costs).exitCashProceeds:0;
+      return [p,value];
+    }));
+    const deployed=sum(Object.values(values)),equity=cash+deployed;
+    if(!finitePositive(equity)||!Number.isFinite(cash)||cash<0||!Number.isFinite(deployed)||deployed<0)
+      throw Error('Nonfinite or negative ledger');
+    return {values,deployed,equity,exposure:deployed/equity};
+  };
+  const halt=(mark,date,phase)=>{
+    if(!halted&&(1-mark.equity/peak)*100>=maxDrawdownPct){
+      halted=true;haltDate=date;
+      events.push({type:'HALT',date,phase,equity:mark.equity,peak,reason:'DRAWDOWN_THRESHOLD'});
+    }
+  };
+  for(let i=start;i<=end;i++){
+    const date=clock[i].date;
+    // OPEN phase: only today's opening prices can enter decisions here.
+    // Scheduled close proceeds are unavailable until the CLOSE phase.
+    const open=valuation(i,'open');
+    halt(open,date,'OPEN');
+    const batch=PAIRS.filter(p=>pending.has(p));
+    const planned=batch.map(p=>{
+      const order=pending.get(p);
+      if(order.entryIndex!==i||positions.has(p))throw Error('Invalid pending state');
+      const cap=perAssetAllocation*open.equity;
+      return {p,order,want:cap};
+    });
+    // Conservative admission budget: new cash outlay plus existing liquidation
+    // value must fit the pre-entry NAV limit. After adverse entry/exit costs,
+    // liquidation marked exposure still fits, for cap <= 1.
+    const budget=Math.max(0,Math.min(cash,maxPortfolioExposure*open.equity-open.deployed));
+    const totalWant=sum(planned.map(x=>x.want));
+    const scale=halted||!totalWant?0:Math.min(1,budget/totalWant);
+    let admitted=0;
+    for(const {p,order,want} of planned){
+      pending.delete(p);
+      const outlay=Math.min(cash,want*scale);
+      if(!finitePositive(outlay)){
+        events.push({type:'REJECT_ENTRY',pair:p,date,signalDate:order.signalDate,
+          reason:halted?'DRAWDOWN_HALT':'EXPOSURE_OR_CASH_LIMIT'});
+        continue;
+      }
+      const entryOpen=bars[p][i].open;
+      const r=modeledReturns(entryOpen,entryOpen,costs);
+      const units=outlay/r.entryCashOutlay;
+      if(!finitePositive(units))throw Error('Invalid shared position size');
+      cash-=outlay;admitted+=outlay;
+      positions.set(p,{...order,pair:p,entryDate:date,entryOpen,units,outlay,
+        entryReference:r.entryReference,entryFee:units*r.entryFee});
+      events.push({type:'ENTRY',pair:p,date,signalDate:order.signalDate,outlay,units,cash});
+    }
+    const afterOpen=valuation(i,'open');
+    // Existing positions can drift beyond caps; refuse new admissions, never
+    // invent forced fills. Cap is an admission control, not an intraday promise.
+    if(admitted>0&&(afterOpen.exposure>maxPortfolioExposure+1e-10||
+        planned.some(({p})=>positions.has(p)&&afterOpen.values[p]/afterOpen.equity>perAssetAllocation+1e-10)))
+      throw Error('Portfolio admission invariant failed');
+    if(batch.length)events.push({type:'ADMISSION',date,batch:batch.length,preEntryEquity:open.equity,
+      existingLiquidation:open.deployed,budget,admitted,postEntryExposure:afterOpen.exposure,cash});
+    halt(afterOpen,date,'AFTER_OPEN');
+    const heldDuringDay=positions.size>0;
+    if(heldDuringDay)exposed++;
+    // CLOSE phase: exits first, then a single daily liquidation mark, then signals.
+    for(const p of PAIRS){
+      const pos=positions.get(p);
+      if(!pos||pos.exitIndex!==i)continue;
+      const exitClose=bars[p][i].close;
+      const r=modeledReturns(pos.entryOpen,exitClose,costs);
+      const proceeds=pos.units*r.exitCashProceeds,netProfit=proceeds-pos.outlay;
+      cash+=proceeds;positions.delete(p);
+      trades.push({...pos,exitDate:date,exitClose,exitReference:r.exitReference,
+        exitFee:pos.units*r.exitFee,proceeds,netProfit,returnPct:r.cashOutlayReturnPct});
+      events.push({type:'EXIT',pair:p,date,proceeds,cash});
+    }
+    const close=valuation(i,'close');
+    peak=Math.max(peak,close.equity);
+    halt(close,date,'CLOSE');
+    daily.push({date,cash,equity:close.equity,liquidationValue:close.deployed,
+      exposurePct:close.exposure*100,positionCount:positions.size,heldDuringDay,halted,
+      positions:Object.fromEntries(PAIRS.map(p=>[p,{units:positions.get(p)?.units??0,liquidationValue:close.values[p]}]))});
+    if(!halted)for(const p of PAIRS){
+      if(positions.has(p)||classifyDailyBreakoutAt(bars[p].slice(0,i+1),i).signal!=='HISTORICAL_BREAKOUT')continue;
+      if(i+holdingBars>end){censoredSignals++;continue;}
+      pending.set(p,{signalIndex:i,signalDate:date,entryIndex:i+1,exitIndex:i+holdingBars});
+      events.push({type:'SIGNAL',pair:p,date,entryIndex:i+1,exitIndex:i+holdingBars});
+    }
+  }
+  if(positions.size||pending.size)throw Error('Unclosed portfolio state');
+  const profits=trades.map(t=>t.netProfit);
+  const reconciliationError=cash-startingCapital-sum(profits);
+  if(!Number.isFinite(reconciliationError)||Math.abs(reconciliationError)>1e-8*Math.max(1,startingCapital,cash,sum(profits.map(Math.abs))))
+    throw Error('Cash reconciliation failed');
+  return {schema:'project9-shared-cash-portfolio-v3',engine:PORTFOLIO_ENGINE,strategy:BREAKOUT_STRATEGY_ID,
+    returnContract:RETURN_CONTRACT,config:{sourceKind,completedThrough,evaluationFrom:clock[start].date,
+      evaluationThrough:clock[end].date,startingCapital,perAssetAllocation,maxPortfolioExposure,maxDrawdownPct,
+      holdingBars,feeBps,slippageBps},
+    inputSha256:Object.fromEntries(PAIRS.map(p=>[p,hash(bars[p])])),
+    metrics:riskMetrics(startingCapital,daily.map(x=>x.equity),profits,exposed),
+    controls:{halted,haltDate,censoredSignals,reconciliationError,
+      rejectedEntries:events.filter(e=>e.type==='REJECT_ENTRY').length,
+      maxObservedCloseExposurePct:Math.max(...daily.map(x=>x.exposurePct))},
+    daily,trades,events,
+    limitations:['Offline long-only daily simulation; no broker or execution connectivity',
+      'Exposure limits apply at admission using opening liquidation NAV; existing positions may drift over caps',
+      'Drawdown halt blocks new entries for the remainder of the evaluation; existing positions exit on their original schedule',
+      'Open and close marks cannot bound intraday drawdowns or gap losses; no liquidity, stop fill or exchange minimum modeled',
+      'Archive identity and permissions are operator-declared; historical outcomes are not prospective evidence'],
+    researchOnly:true,realOrdersCreated:0,brokerConnected:false,executionAllowed:false,productionGate:'NO_GO'};
+}
