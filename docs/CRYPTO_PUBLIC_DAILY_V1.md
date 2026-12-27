@@ -1,0 +1,13 @@
+# Public daily snapshot V1 — research only
+
+Manually invoke the public-only seven-pair daily acquisition candidate with patched Node and operator-confirmed data permission:
+
+```sh
+node scripts/refresh-crypto-public-daily-v1.mjs --snapshot-dir /absolute/private/new-directory --confirm-permitted
+```
+
+The directory must be dedicated to this store and private (0700). Each successful fresh UTC day publishes a complete `daily-YYYY-MM-DD` generation of seven Kraken-compatible CSVs plus a manifest with per-file and response hashes and prior manifest hash. Repeat the same command against the same root. A same-day identical completed history returns ALREADY_APPLIED without rewriting. Initial generation is 720 completed days, sourced solely from the public API; this is a separate data lineage, never spliced with original archives. Later generations append new rows only and preserve exact normalized prior CSV prefix (OHLC, volume, count). Refuse missing overlap, stale dates, revisions, invalid data, wrong response alias, errors, incomplete/future dates, oversized data, UTC rollover, corrupt files, and lock contention. No automatic repair, gap filling, or lock stealing. Review an interrupted staging directory or orphan lock manually after ensuring no writer is running. Do not edit published snapshots. Copy/restore a verified prior generation only after retaining evidence and reviewing the state.
+
+The public endpoint is fixed HTTPS and does not use credentials. The current uncommitted candle is always discarded. Exactly 720 completed rows plus the current row, fixed aliases observed on the VPS, and last completed cursor are required. Retrieval uses a 15s abort and bounded 2MB response, serial calls separated by one second. Store hashes are integrity checks, not authenticity or licensing proof. Snapshot paths are private local POSIX files; the owning account and parent path are trusted. The full generation is fsynced before atomic directory rename, then root fsynced; actual power-loss/SIGKILL testing is not included. No automatic pruning or retention policy; review storage growth and maximum CSV/date limits before continuous use.
+
+Use the returned snapshot directory, from date and completed through date for a separate isolated paper CLI. A frozen prospective start and experiment config must be selected separately; do not reinterpret the seeded 720-day history as prospective or reuse the historical paper checkpoint with a changed source/universe. Simulated fills still use completed candles retrospectively. No network broker, real orders, scheduler, automatic strategy execution, live trading or production deployment. NO_GO.
