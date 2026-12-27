@@ -1,5 +1,6 @@
 /** One-shot prospective paper research cycle, no scheduler or brokerage routes. */
 import {mkdirSync,lstatSync,readFileSync,openSync,writeFileSync,closeSync,fsyncSync,renameSync,unlinkSync,rmdirSync,realpathSync} from 'node:fs';
+import {acquireCycleLock,releaseCycleLock} from './crypto-managed-lock-v1.mjs';
 import {join,resolve,relative,isAbsolute} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {refreshPublicDaily} from './crypto-public-daily-v1.mjs';
@@ -35,7 +36,7 @@ export async function runPaperCycle({directory,snapshotDirectory,evaluationFrom,
   try{mkdirSync(root,{mode:0o700});}catch(e){if(e.code!=='EEXIST')throw e;}
   privateDir(root);privateDir(data);
   need(!isWithin(realpathSync(root),realpathSync(data))&&!isWithin(realpathSync(data),realpathSync(root)),'Cycle and snapshot roots must be separate');
-  const lock=join(root,'.lock');mkdirSync(lock,{mode:0o700});
+  const lock=join(root,'.lock');acquireCycleLock(lock);
   const configPath=join(root,'config.json'),healthPath=join(root,'health.json'),paperDir=join(root,'paper');
   let configured=false,phase='CONFIG';
   try{
@@ -72,5 +73,5 @@ export async function runPaperCycle({directory,snapshotDirectory,evaluationFrom,
     need(safeResult(paper)&&paper.through===ing.through,'Paper safety contract failed');
     const out={...report,status:paper.status==='ALREADY_APPLIED'?'ALREADY_APPLIED':'PAPER_ADVANCED',paper};phase='HEALTH';save(healthPath,out);return out;
   }catch(e){if(configured)save(healthPath,{schema:'project9-paper-cycle-health-v1',status:'FAILED',phase,checkedAt:now().toISOString(),reason:e.message,...safety});throw e;}
-  finally{rmdirSync(lock);}
+  finally{releaseCycleLock(lock);}
 }

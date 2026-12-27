@@ -1,5 +1,6 @@
 /** Isolated public daily OHLC source and append-only local research snapshots. */
 import {createHash,randomUUID} from 'node:crypto';
+import {acquireCycleLock,releaseCycleLock} from './crypto-managed-lock-v1.mjs';
 import {mkdirSync,lstatSync,readdirSync,readFileSync,openSync,writeFileSync,fsyncSync,closeSync,renameSync,rmdirSync,rmSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {parseKrakenDailyCsv} from './crypto-backtest-v2.mjs';
@@ -80,7 +81,7 @@ export async function refreshPublicDaily({directory,confirmPermitted=false,fetch
   requireOk(confirmPermitted===true&&typeof directory==='string'&&directory.length>0,'Require permission and private snapshot directory');
   const root=resolve(directory), today=dayOf(now()),through=date(today-DAY);
   try{mkdirSync(root,{mode:0o700});}catch(e){if(e.code!=='EEXIST')throw e;}
-  privateDir(root);const lock=join(root,'.lock');mkdirSync(lock,{mode:0o700});
+  privateDir(root);const lock=join(root,'.lock');acquireCycleLock(lock);
   let stage;
   try{
     const names=readdirSync(root);requireOk(names.every(n=>n==='.lock'||/^daily-\d{4}-\d{2}-\d{2}$/.test(n)),'Unexpected or interrupted snapshot contents; inspect manually');
@@ -114,5 +115,5 @@ export async function refreshPublicDaily({directory,confirmPermitted=false,fetch
     durableWrite(join(stage,'manifest.json'),JSON.stringify(m,null,2)+'\n');syncDir(stage);
     renameSync(stage,snapshot);stage=undefined;syncDir(root);
     return {status:previous?'ADVANCED':'INITIALIZED',snapshot,from,through,rows,...safe};
-  }finally{if(stage)rmSync(stage,{recursive:true,force:true});rmdirSync(lock);}
+  }finally{if(stage)rmSync(stage,{recursive:true,force:true});releaseCycleLock(lock);}
 }
