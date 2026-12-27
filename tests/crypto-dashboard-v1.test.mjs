@@ -129,18 +129,19 @@ test('Chromium renders synthetic overview, narrow journal, keyboard chart and lo
       $('bell').click();check($('alerts').open&&$('messages').innerText.includes('Daily cycle complete'),'inbox');
       $('close').click();
       view={status:'REVIEW_REQUIRED'};render();check(!document.querySelector('table'),'redact');
-      document.body.textContent='OK-'+innerWidth;
-    }catch(err){document.body.textContent='FAIL-'+err.message}
+      parent.document.body.dataset.result='OK-'+innerWidth;
+    }catch(err){parent.document.body.dataset.result='FAIL-'+err.message}
   </script>`;
   const file=join(b.directory,'browser.html');
-  writeFileSync(file,page.replace('</body>',()=>probe+'</body>'));
+  // Use a sized fixture frame because headless Chrome clamps the outer window to 500px.
+  const content=page.replace('</body>',()=>probe+'</body>').replaceAll('&','&amp;').replaceAll('"','&quot;');
   for(const width of [390,1280]){
+    writeFileSync(file,'<!doctype html><body><iframe width="'+width+'" height="900" srcdoc="'+content+'"></iframe></body>');
     const child=spawnSync(chrome,['--headless','--disable-gpu','--disable-background-networking',
       '--no-first-run','--user-data-dir='+join(b.directory,'profile'+width),
       '--window-size='+width+',900','--dump-dom','file://'+file],{encoding:'utf8',timeout:25000});
     assert.equal(child.status,0,child.stderr?.slice(-400));
-    assert.match(child.stdout,/<body>OK-\d+<\/body>/,child.stdout.slice(-150));
-    const measured=Number(child.stdout.match(/<body>OK-(\d+)/)[1]);
-    assert.ok(width<500?measured<=500:measured>=1000,'viewport '+measured);
+    const result=child.stdout.match(/<body data-result="([^"]+)"/)?.[1];
+    assert.equal(result,'OK-'+width);
   }
 });
