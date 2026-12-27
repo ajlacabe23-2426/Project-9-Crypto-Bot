@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Project 9 · Paper portfolio</title>
+<style>
+:root{--ink:#142932;--sub:#576e7a;--line:#e2e9eb;--green:#007859;--teal:#008671;--blue:#5372cc;--red:#b43e43;--bg:#f3f6f7}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;font-variant-numeric:tabular-nums}
+button,select{font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0}
+button:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:3px solid #6c97ff;outline-offset:3px}
+button:disabled{opacity:.55;cursor:default}
+svg{display:block}p,h1,h2,h3{margin:0}h1{font-size:29px;letter-spacing:-1px;line-height:1.25}h2{font-size:17px;letter-spacing:-.4px;font-weight:650}h3{font-size:14px}
+small,.sub{font-size:13px;color:var(--sub)}.up{color:var(--green)}.down{color:var(--red)}
+.wrap{width:min(1176px,93%);margin:auto}
+.flex,.row,.actions,.brand,nav,.logo,.pill,.symbol,.item,.btn,.tag,.line,.tools{display:flex;align-items:center;gap:10px}
+.row{justify-content:space-between}.flex{flex-wrap:wrap}.end{margin-left:auto}.top{background:#102630;color:white}.top .wrap{height:72px;display:flex;align-items:center;gap:56px}
+.brand{font-size:20px;letter-spacing:-.7px;font-weight:680;white-space:nowrap}.brand svg{color:#65edc4}.tag{font-size:10px;letter-spacing:1.2px;font-weight:700;color:#82efcf;background:#1e413f;padding:4px 8px;border-radius:5px}
+nav{align-self:stretch;gap:30px}nav button{height:100%;font-size:14px;color:#b8c9cf;padding:3px 2px 0;border-bottom:3px solid transparent}
+nav button[aria-current],nav button:hover{color:#fff;border-color:#64dfbd}
+.actions{margin-left:auto;gap:14px}.actions button,.close{display:grid;place-items:center;border-radius:50%;width:38px;height:38px;position:relative}.actions button:hover{background:#29404a}.actions button[data-dot]::after{content:"";position:absolute;width:8px;height:8px;right:7px;top:7px;border-radius:50%;background:#72f9cd;border:2px solid #102630}
+.actions .tag{background:#423d32;color:#ffda91;letter-spacing:.7px}
+.head{padding:32px 0 22px}.head .sub{margin-top:5px}.pill{gap:7px;font-size:12px;font-weight:600;background:#e0f4ec;color:#06694f;border-radius:20px;padding:7px 12px;white-space:nowrap}.pill:before{content:"";background:currentColor;width:7px;height:7px;border-radius:50%}.warn{background:#fff1d9;color:#8a5300}.bad{background:#fbe8e8;color:var(--red)}
+.panel{background:#fff;border:1px solid #dfe7e9;border-radius:17px;box-shadow:0 2px 4px #12374704;padding:23px 24px;min-width:0}
+.grid{display:grid;gap:18px;grid-template-columns:minmax(0,2.04fr) minmax(300px,1fr)}
+.total{font-size:41px;line-height:1.2;font-weight:630;letter-spacing:-1.8px;margin:7px 0 6px}
+.segment{display:flex;gap:3px;padding:4px;border-radius:9px;background:#f1f4f6}
+.segment button{font-size:12px;font-weight:600;color:var(--sub);border-radius:6px;padding:6px 12px}
+.segment button[aria-pressed=true]{color:var(--ink);background:white;box-shadow:0 1px 4px #152c3920}
+.delta{font-size:13px;font-weight:600;border-radius:5px;padding:3px 7px;background:#e5f6ee}.delta.down{background:#ffedec}
+.legend{margin-top:14px;display:flex;gap:20px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--sub)}
+.line{gap:7px}.line:before{content:"";width:18px;border-top:3px solid var(--teal)}.line.ref:before{border-top:2px dashed #8497d0}.line.off{opacity:.52;text-decoration:line-through}
+.chart{margin:16px 0 2px;position:relative;height:220px;touch-action:pan-y}.chart svg{width:100%;height:100%;overflow:visible}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:#fff;padding:10px 13px;border-radius:9px;font-size:12px;top:0;min-width:152px}.tip div{margin-top:4px}
+.ring{position:relative;width:168px;margin:17px auto}.ring svg{width:100%}.ring .mid{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}.mid b{font-size:26px;letter-spacing:-1px}.alloc{font-size:13px;display:grid;grid-template-columns:1fr auto 51px;gap:12px;padding:9px 0;align-items:center}.swatch{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:8px}.alloc small{text-align:right}.alloc+.alloc,.item+.item,tr+tr{border-top:1px solid #edf1f3}
+.strip{display:grid;grid-template-columns:repeat(4,1fr);margin:18px 0;padding:18px 0}.stat{padding:0 24px}.stat+.stat{border-left:1px solid var(--line)}.stat b{font-size:23px;letter-spacing:-.7px;display:block;margin-top:4px}.stat small{display:block;font-size:12px;margin-top:2px}
+.link{font-size:13px;color:var(--green);font-weight:600}.link:hover{text-decoration:underline}
+table{border-collapse:collapse;width:100%;font-size:13px;text-align:right;white-space:nowrap;margin-top:11px}
+th{font-size:12px;font-weight:500;color:var(--sub);border-bottom:1px solid var(--line)}
+td,th{padding:12px 5px}td:first-child,th:first-child{text-align:left;padding-left:0}td:last-child,th:last-child{padding-right:0}
+.symbol{font-weight:650}.symbol small{font-weight:400;font-size:12px}.coin{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:17px;font-weight:700;flex-shrink:0}
+.item{padding:14px 0;font-size:13px}.item small{font-size:12px;display:block;margin-top:2px}
+.event{border-radius:50%;width:32px;height:32px;display:grid;place-items:center;background:#ecf3f7;color:#426479;flex-shrink:0}.event.up{color:var(--green);background:#e5f6ee}
+.mt{margin-top:18px}.empty{padding:36px 8px;text-align:center;color:var(--sub)}.space{min-height:260px;display:grid;place-content:center;text-align:center;gap:9px;padding:32px}.space .event{margin:0 auto 6px;width:42px;height:42px}.space p{max-width:410px}
+footer{margin:24px 0 34px;color:var(--sub);font-size:12px}.note{border-radius:10px;padding:13px 16px;margin-bottom:16px}
+dialog{color:var(--ink);border:none;border-radius:18px;width:min(440px,94vw);padding:24px;max-height:86vh;box-shadow:0 18px 65px #0e243233}dialog::backdrop{background:#0b222966;backdrop-filter:blur(3px)}
+.btn,.close:hover,select{background:#eff4f5;border-radius:8px;padding:9px 12px;font-size:13px;font-weight:600}
+.btn{background:#096953;color:white;justify-content:center}.help{border-top:1px solid var(--line);margin-top:14px;padding-top:14px}
+[hidden]{display:none!important}
+@media(max-width:900px){.grid{grid-template-columns:1fr}.top .wrap{gap:24px}.stat{padding:0 14px}.allocation{display:grid;grid-template-columns:1fr 2fr;align-items:center;gap:10px}.allocation h2{grid-column:1/-1}.ring{margin:8px auto;width:150px}nav{gap:16px}}
+@media(max-width:660px){.top .wrap{height:auto;flex-wrap:wrap;gap:0;padding-top:12px}nav{order:3;width:100%;gap:24px;height:51px}.actions{gap:5px}.brand{font-size:18px;gap:7px}.brand svg{width:25px}.wrap{width:92%}.head{padding:23px 0 16px;align-items:flex-start;flex-wrap:wrap}.pill{font-size:11px;padding:6px 9px}h1{font-size:23px}.sub{font-size:12px}.total{font-size:33px}.panel{padding:17px 15px;border-radius:13px}.strip{padding:0;grid-template-columns:1fr 1fr;margin:12px 0}.stat{padding:14px}.stat b{font-size:21px}.strip .stat:nth-child(3){border-left:none}.stat:nth-child(n+3){border-top:1px solid var(--line)}.grid{gap:12px}.segment button{padding:5px 9px}.chart{height:188px}.ring{width:116px}.mid b{font-size:20px}.mid small{font-size:11px}.alloc{grid-template-columns:1fr auto;gap:4px}.alloc small,.wide{display:none}.allocation{grid-template-columns:2fr 3fr;gap:14px}.coin{width:26px;height:26px;font-size:14px}.symbol{gap:6px}.symbol small{display:none}footer{flex-direction:column;align-items:start!important}.item{padding:11px 0}.mt{margin-top:12px}.legend{gap:13px}.space{padding:24px 14px}.tools{flex-wrap:wrap}.tools select{max-width:125px}td,th{padding:11px 3px}td{white-space:normal}td:last-child{white-space:nowrap}.segment{flex-shrink:0}.panel>.row{flex-wrap:wrap}.alloc b{white-space:nowrap}}
+@media(max-width:380px){.ring{width:96px}.actions .tag{font-size:9px;padding:4px}.alloc,table{font-size:12px}.stat{padding:11px}.head .sub{font-size:11px}.allocation{gap:10px}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+<div class="brand"><svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true" fill="currentColor"><path d="M3 22 13 5h8L7 29H3zm9 7L26 5h4v7L20 29z"/></svg>Project 9 <span class="tag">PAPER</span></div>
+<nav aria-label="Portfolio"><button data-page="overview" aria-current="page">Overview</button><button data-page="positions">Positions</button><button data-page="journal">Journal</button></nav>
+<div class="actions"><span class="tag" id="sample" hidden>DEMO</span><button id="refresh" aria-label="Refresh dashboard" title="Refresh"><svg width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4v6h-6M4 20v-6h6M20 10a8 8 0 0 0-14-3M4 14a8 8 0 0 0 14 3"/></svg></button><button id="bell" aria-label="Notifications" title="Notifications"><svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10a7 7 0 1 1 14 0c0 4 2 5 2 7H3c0-2 2-3 2-7M10 20q2 3 4 0"/></svg></button></div>
+</div></header>
+<main class="wrap"><div class="row head"><div><h1 id="title">Portfolio overview</h1><p class="sub" id="asof"></p></div><span class="pill" role="status" id="status">Checking</span></div>
+<div id="body"></div><footer class="row"><span id="foot">Paper simulation only · Live trading disabled</span><span id="stamp"></span></footer></main>
+<dialog id="alerts" aria-labelledby="alertTitle"><div class="row"><h2 id="alertTitle">Notifications</h2><button class="close" aria-label="Close" id="close">✕</button></div><div id="messages"></div><div class="help"><button class="btn" id="enable">Enable browser alerts</button><p class="sub" id="notice" style="margin-top:9px"></p></div></dialog>
+<script>
+'use strict';
+const demo=/*SAMPLE*/null;
+const $=id=>document.getElementById(id);
+const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=(x,sign=false)=>Number.isFinite(x)?(sign&&x>0?'+':'')+x.toLocaleString('en-US',{style:'currency',currency:'USD'}):'—';
+const pct=(x,sign=false)=>Number.isFinite(x)?(sign&&x>0?'+':'')+x.toFixed(2)+'%':'—';
+const tone=x=>x>0?'up':x<0?'down':'';
+const date=(s,year=false)=>s?new Date(s).toLocaleDateString('en-US',{month:'short',day:'numeric',year:year?'numeric':undefined,timeZone:'UTC'}):'—';
+const time=s=>s?new Date(s).toISOString().slice(11,16)+' UTC':'—';
+const assets={BTC:['Bitcoin','#f29824','₿'],ETH:['Ethereum','#667be1','♦'],SOL:['Solana','#25273d','≋'],XRP:['XRP','#344457','X'],LINK:['Chainlink','#3264d9','⬡'],LTC:['Litecoin','#547ab7','Ł'],ADA:['Cardano','#3158ae','A']};
+const ticker=x=>x.split('/')[0];
+function symbol(pair){
+  const x=ticker(pair),[name,bg,mark]=assets[x]||['Asset','#415866','·'];
+  return `<div class="symbol"><span class="coin" aria-hidden="true" style="background:${bg}">${mark}</span>${esc(x)} <small>${esc(name)}</small></div>`;
+}
+const labels={ENTRY:'Paper entry',EXIT:'Paper exit',SIGNAL:'Signal queued',REJECT_ENTRY:'Entry blocked',HALT:'Drawdown halt',DAY_COMPLETE:'Daily cycle complete',RECOVERED:'Health restored',LOCKED_OR_INTERRUPTED:'Writer lock detected',REVIEW_REQUIRED:'Review required',OFFLINE:'Connection lost'};
+let view,page='overview',range=30,compare=true,filter='',journal='trades',alertsOn=false,last=0,seen=0,chartData=[],busy=false;
+const title={overview:'Portfolio overview',positions:'Positions',journal:'Trade journal'};
+function render(){
+  const r=view,p=r.portfolio;
+  $('title').textContent=title[page];
+  document.querySelectorAll('nav button').forEach(b=>b.dataset.page===page?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
+  const state={
+    HEALTHY:[p?.halted?'Entries halted':'Verified',p?.halted?'warn':''],
+    WAITING_FOR_FIRST_COMPLETED_DAY:['Waiting','warn','Waiting for the first close','The portfolio will appear after the first completed UTC day is processed.'],
+    AWAITING_SCHEDULED_WINDOW:['Pending','warn','Daily update pending','Waiting for the scheduled paper cycle. Check again after 00:30 UTC.'],
+    LOCKED_OR_INTERRUPTED:['Check lock','warn','A writer lock is present','A cycle may be running. Check again in a minute. If this persists, inspect the service log.'],
+    REVIEW_REQUIRED:['Review required','bad','Portfolio verification failed','Check the service journal and private health report. Balances are hidden until the data verifies.'],
+    OFFLINE:['Disconnected','bad','Dashboard unavailable','Check the SSH tunnel and dashboard process, then refresh.'],
+    AUTH:['Locked','warn','Private access required','Reopen the private link from your terminal. Reloading the tab clears access.']
+  }[r.status];
+  $('status').className='pill '+state[1];$('status').textContent=state[0];
+  $('asof').textContent=(demo?'Sample data  ·  ':'')+(r.model?r.model.replaceAll('_',' ').toLowerCase().replace(/^./,x=>x.toUpperCase())+'  ·  7 markets  ·  ': '')+(r.snapshotThrough?'Through '+date(r.snapshotThrough,true)+' UTC':'Paper simulation');
+  $('stamp').textContent=demo?'Offline preview · Synthetic data':r.checkedAt?'Checked '+time(r.checkedAt)+' · Updates every minute':'';
+  if(!p){
+    $('body').innerHTML=`<section class="panel space"><div class="event">◷</div><h2>${state[2]}</h2><p class="sub">${state[3]}</p></section>`;
+    chartData=[];return;
+  }
+  const banner=p.halted?`<div class="note warn">New entries halted on ${date(p.haltDate,true)}. Scheduled exits remain in effect.</div>`:'';
+  $('body').innerHTML=banner+(page==='overview'?overview(p):page==='positions'?positions(p):historyPage(p));
+  if(page==='overview')draw();
+}
+function stat(name,value,detail,cls=''){return `<div class="stat"><span class="sub">${name}</span><b class="${cls}">${value}</b><small>${detail}</small></div>`;}
+function overview(p){
+  return `<div class="grid"><section class="panel"><div class="row"><h2>Portfolio equity</h2><div class="segment">${[7,30,90,0].map(n=>`<button data-range="${n}" aria-pressed="${range===n}">${n?n+'D':'All'}</button>`).join('')}</div></div>
+  <div class="total">${fmt(p.equity)}</div><div class="flex"><span class="delta ${tone(p.returnPct)}">${pct(p.returnPct,true)}</span><span class="sub">${fmt(p.equity-p.start,true)} since inception</span></div>
+  <div id="chart" class="chart" tabindex="0" role="group" aria-label="Equity history. Use left and right arrows to inspect a day."></div>
+  <div class="legend"><span class="line">Paper equity</span><button data-compare="yes" class="line ref ${compare?'':'off'}" aria-pressed="${compare}" title="Toggle gross BTC buy and hold, before costs">BTC buy &amp; hold¹</button></div></section>
+  ${allocation(p)}</div>
+  <div class="strip panel">${stat('Daily P&L',fmt(p.change,true),'Last completed day',tone(p.change))}${stat('Available cash',fmt(p.cash),pct(100*p.cash/p.equity)+' of equity')}${stat('Max drawdown',pct(p.drawdown),'Halt trigger '+p.haltAt+'%')}${stat('Closed trades',p.trades.length,p.trades.length?pct(100*p.trades.filter(t=>t.netProfit>0).length/p.trades.length)+' wins':'No exits yet')}</div>
+  <div class="grid">${positionTable(p,true)}<section class="panel"><div class="row"><h2>Recent activity</h2><button class="link" data-events="all">View all →</button></div>${activity(p.events.slice(0,3))}</section></div>
+  <p class="sub mt">¹ BTC starts with the same capital at the first evaluation open, before trading costs. Paper equity includes modeled fees and slippage.</p>`;
+}
+function allocation(p){
+  const cash=p.cash/p.equity,rows=[...p.positions.map(x=>[ticker(x.pair),x.liquidationValue]),['Cash',p.cash]];
+  const palette=['#078771','#7688d7','#e4ad62','#c0779d','#6e9eb4','#a579ca','#648a65'];
+  let offset=0;
+  const arcs=rows.map(([asset,value],i)=>{
+    const size=value/p.equity*100;
+    const arc=`<circle cx="60" cy="60" r="51" pathLength="100" stroke="${asset==='Cash'?'#e5ecef':palette[i]}" fill="none" stroke-width="13" stroke-dasharray="${Math.max(0,size-(cash===1?0:.42))} 100" stroke-dashoffset="-${offset}" transform="rotate(-90 60 60)"/>`;
+    offset+=size;return arc;
+  }).join('');
+  return `<section class="panel allocation"><h2>Allocation</h2><div class="ring"><svg viewBox="0 0 120 120" aria-hidden="true">${arcs}</svg><div class="mid"><b>${p.exposure.toFixed(1)}%</b><small>Invested</small></div></div><div>${rows.map(([asset,x],i)=>`<div class="alloc"><span><i class="swatch" style="background:${asset==='Cash'?'#dce6ea':palette[i]}"></i>${esc(asset)}</span><b>${fmt(x)}</b><small>${(100*x/p.equity).toFixed(1)}%</small></div>`).join('')}</div></section>`;
+}
+function positionTable(p,short=false){
+  const rows=short?p.positions.slice(0,3):p.positions;
+  return `<section class="panel"><div class="row"><h2>Open positions</h2>${short?'<button class="link" data-page="positions">View all →</button>':'<small>'+p.positions.length+' open</small>'}</div>${rows.length?`<table><thead><tr><th>Asset</th><th class="wide">Entry</th><th class="wide">Units</th><th>Value</th><th>Open P&amp;L</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${symbol(x.pair)}</td><td class="wide">${date(x.entryDate)}</td><td class="wide">${x.units.toLocaleString('en-US',{maximumFractionDigits:6})}</td><td>${fmt(x.liquidationValue)}</td><td class="${tone(x.pnl)}">${fmt(x.pnl,true)}</td></tr>`).join('')}</tbody></table>`:'<p class="empty">No open positions</p>'}</section>`;
+}
+function positions(p){
+  return `${positionTable(p)}<div class="grid mt"><section class="panel"><h2>Monitored markets</h2><table><thead><tr><th>Asset</th><th>Position</th><th>Signal</th></tr></thead><tbody>${Object.keys(assets).map(a=>`<tr><td>${symbol(a+'/USD')}</td><td>${p.positions.some(x=>ticker(x.pair)===a)?'Open':'Flat'}</td><td>${p.pending.some(x=>ticker(x.pair)===a)?'Queued':'—'}</td></tr>`).join('')}</tbody></table></section>
+  <section class="panel"><h2>Paper rules</h2>${[['Entry exposure cap',p.entryCap+'%'],['Drawdown halt',p.haltAt+'%'],['Holding period',p.hold+' days'],['Fee per side',p.fee+' bps'],['Slippage per side',p.slippage+' bps'],['New entries',p.halted?'Halted':'Allowed in simulation']].map(([k,v])=>`<div class="row item"><span>${k}</span><b>${v}</b></div>`).join('')}<p class="sub help">Positions are marked at estimated liquidation value. Exposure can drift above the entry cap as prices change.</p></section></div>`;
+}
+function activity(events){
+  return events.map(e=>{
+    const title=labels[e.type],mark={ENTRY:'↗',EXIT:'↘',SIGNAL:'◎',HALT:'!',REJECT_ENTRY:'×'}[e.type];
+    const reason=e.reason==='DRAWDOWN_HALT'||e.type==='HALT'?'Drawdown limit':e.reason==='EXPOSURE_OR_CASH_LIMIT'?'Cash or exposure limit':'';
+    return `<div class="item"><span class="event ${e.type==='ENTRY'?'up':''}">${mark}</span><div><b>${esc(e.pair?ticker(e.pair)+' · ':'')}${title}</b><small>${date(e.date,true)}${reason?' · '+reason:''}</small></div><span class="end">${fmt(e.outlay??e.proceeds)}</span></div>`;
+  }).join('')||'<p class="empty">No activity yet</p>';
+}
+function historyPage(p){
+  const rows=p.trades.filter(x=>!filter||x.pair===filter);
+  return `<section class="panel"><div class="row tools"><div class="segment"><button data-tab="trades" aria-pressed="${journal==='trades'}">Closed trades</button><button data-tab="events" aria-pressed="${journal==='events'}">Activity</button></div><select id="asset" aria-label="Filter by market"><option value="">All markets</option>${Object.keys(assets).map(a=>`<option ${filter===a+'/USD'?'selected':''}>${a}/USD</option>`).join('')}</select></div>
+  ${journal==='events'?activity(p.events.filter(e=>!filter||e.pair===filter)):rows.length?`<table><thead><tr><th>Market</th><th>Entry</th><th>Exit</th><th>Net P&amp;L</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${symbol(x.pair)}</td><td>${date(x.entryDate,true)}</td><td>${date(x.exitDate,true)}</td><td class="${tone(x.netProfit)}">${fmt(x.netProfit,true)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">No closed trades for this selection</div>'}
+  <p class="help sub">${journal==='events'?'Entries show cash spent. Exits show proceeds. Signals are pending until a later completed candle.':'Profit and loss includes simulated fees and slippage.'} All dates UTC.</p></section>`;
+}
+function draw(){
+  const el=$('chart');if(!el)return;
+  chartData=view.portfolio.curve.slice(-range);
+  const a=chartData,n=a.length,w=el.clientWidth,h=el.clientHeight,left=4,right=w-57;
+  const values=a.flatMap(d=>compare?[d.equity,d.btc]:[d.equity]),min=Math.min(...values),max=Math.max(...values);
+  const step=Math.max(1,Math.ceil((max-min)*1.18/4/10)*10),center=(min+max)/2;
+  const low=Math.floor(center-2*step);
+  const x=i=>n===1?(right+left)/2:left+i*(right-left)/(n-1),y=v=>h-28-(v-low)/(4*step)*(h-40);
+  const path=k=>a.map((d,i)=>(i?'L':'M')+x(i).toFixed(2)+' '+y(d[k]).toFixed(2)).join(' ');
+  const line=path('equity');
+  const ticks=Math.min(n,w>460?6:4);
+  el.innerHTML=`<svg viewBox="0 0 ${w} ${h}" aria-hidden="true"><defs><linearGradient id="wash" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#07977b" stop-opacity=".19"/><stop offset="1" stop-color="#07977b" stop-opacity=".01"/></linearGradient></defs>
+  ${Array.from({length:5},(_,i)=>{const v=low+step*i;return `<path d="M${left} ${y(v)}H${right}" stroke="#e7edef" stroke-dasharray="3 4"/><text x="${w-1}" y="${y(v)+4}" text-anchor="end" fill="#607884" font-size="11">$${v.toLocaleString('en-US')}</text>`}).join('')}
+  ${Array.from({length:ticks},(_,i)=>{const j=Math.round(i*(n-1)/Math.max(1,ticks-1));return `<text x="${x(j)}" y="${h-4}" text-anchor="${n===1?'middle':!i?'start':i===ticks-1?'end':'middle'}" fill="#607884" font-size="11">${date(a[j].date)}</text>`}).join('')}
+  <path d="${line} L${x(n-1)} ${h-28} L${x(0)} ${h-28}Z" fill="url(#wash)"/>
+  ${compare?`<path d="${path('btc')}" stroke="#8295ce" fill="none" stroke-dasharray="5 5" stroke-width="1.7"/><circle cx="${x(n-1)}" cy="${y(a.at(-1).btc)}" r="3" fill="#8295ce"/>`:''}
+  <path d="${line}" stroke="#008671" stroke-width="2.6" stroke-linejoin="round" fill="none"/>
+  <circle cx="${x(n-1)}" cy="${y(a.at(-1).equity)}" r="4.5" fill="#008671" stroke="white" stroke-width="2"/>
+  <g id="guide"></g></svg><div id="tip" class="tip" role="status" hidden></div>`;
+  let index=n-1;
+  function point(i){
+    index=Math.max(0,Math.min(n-1,i));const d=a[index],pos=x(index);
+    $('guide').innerHTML=`<path stroke="#789698" stroke-dasharray="3 3" d="M${pos} 9V${h-28}"/><circle cx="${pos}" cy="${y(d.equity)}" r="4" fill="#008671" stroke="white"/>`;
+    const tip=$('tip');tip.hidden=false;
+    tip.innerHTML=`${date(d.date,true)}<div>Equity · ${fmt(d.equity)}</div>${compare?'<div>BTC · '+fmt(d.btc)+'</div>':''}`;
+    tip.style.left=Math.max(0,Math.min(w-tip.offsetWidth,pos>w/2?pos-tip.offsetWidth-9:pos+9))+'px';
+  }
+  el.onpointermove=e=>point(Math.round((e.clientX-el.getBoundingClientRect().left-left)/(right-left)*(n-1)));
+  el.onpointerdown=el.onpointermove;
+  el.onblur=el.onpointerleave=()=>{if(!$('tip'))return;$('tip').hidden=true;$('guide').innerHTML='';};
+  el.onkeydown=e=>{if(['ArrowRight','ArrowLeft'].includes(e.key)){e.preventDefault();point(index+(e.key==='ArrowRight'?1:-1));}if(e.key==='Escape')el.onblur();};
+}
+window.addEventListener('resize',draw);
+document.addEventListener('change',e=>{if(e.target.id==='asset'){filter=e.target.value;render();$('asset').focus();}});
+document.addEventListener('click',e=>{
+  const button=e.target.closest('button');if(!button)return;
+  const d=button.dataset;
+  if(d.page){page=d.page;filter='';journal='trades';}
+  else if(d.events){page='journal';filter='';journal='events';}
+  else if(d.range!==undefined)range=Number(d.range);
+  else if(d.compare)compare=!compare;
+  else if(d.tab)journal=d.tab;
+  else return;
+  render();
+  if(d.range||d.tab||d.compare)document.querySelector('[data-'+Object.keys(d)[0]+'="'+Object.values(d)[0]+'"]')?.focus({preventScroll:true});
+  if(d.events||d.page)window.scrollTo(0,0);
+});
+function inbox(){
+  const list=view.messages||[];
+  $('messages').innerHTML=list.map(e=>`<div class="item"><div><b>${esc(labels[e.kind])}</b> ${esc(e.detail)}<small>${date(e.at)} · ${time(e.at)}</small></div></div>`).join('')||'<p class="empty">No alerts this session</p>';
+  seen=list[0]?.id||0;$('bell').removeAttribute('data-dot');
+}
+$('bell').onclick=()=>{inbox();$('alerts').showModal();};
+$('close').onclick=()=>$('alerts').close();
+$('notice').textContent='Alerts are local to this tab while open. The inbox keeps up to 50 events from this server session.';
+$('enable').onclick=async()=>{
+  try{
+    if(alertsOn){alertsOn=false;}
+    else if('Notification' in window&&await Notification.requestPermission()==='granted'){alertsOn=true;}
+    else throw Error();
+    $('enable').textContent=alertsOn?'Turn off browser alerts':'Enable browser alerts';
+    $('notice').textContent=alertsOn?'Alerts enabled for this tab while open. Keep the tunnel connected.':'Browser alerts are off. The inbox remains active.';
+  }catch{$('notice').textContent='Browser notifications unavailable or blocked. The inbox remains active.';}
+};
+function notify(title){
+  if(!alertsOn)return;
+  try{new Notification('Project 9 · '+title,{body:'Open the private paper dashboard for details.'});}
+  catch{alertsOn=false;$('enable').textContent='Enable browser alerts';$('notice').textContent='Desktop alerts unavailable. Check the inbox.';}
+}
+let key='';
+if(!demo)try{
+  const fragment=location.hash.slice(1);
+  if(fragment){history.replaceState(null,'','/');if(/^[\w-]{43}$/.test(fragment)){key=fragment;}}
+
+}catch{}
+async function update(){
+  if(busy)return;busy=true;
+  try{
+    if(!key)throw Error('AUTH');
+    const res=await fetch('/api/portfolio',{headers:{Authorization:'Bearer '+key},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)});
+    if(!res.ok)throw Error(res.status===401?'AUTH':'OFFLINE');
+    const r=await res.json();
+    if(r.productionGate!=='NO_GO'||r.realOrdersCreated!==0||r.brokerConnected!==false||r.executionAllowed!==false||r.researchOnly!==true)throw Error();
+    if(view)for(const m of r.messages.slice().reverse())if(m.id>last)notify(labels[m.kind]);
+    if(view?.status==='OFFLINE')notify('Connection restored');
+    last=r.messages[0]?.id||0;
+    if(last>seen)$('bell').setAttribute('data-dot','');
+    const changed=!view||view.status!==r.status||view.lastAttempt!==r.lastAttempt||JSON.stringify(view.portfolio)!==JSON.stringify(r.portfolio);
+    view=r;
+    if(changed)render();else $('stamp').textContent='Checked '+time(r.checkedAt)+' · Updates every minute';
+  }catch(e){
+    const status=e.message==='AUTH'?'AUTH':'OFFLINE';
+    if(status==='AUTH')key='';
+    if(view&&view.status!==status)notify(status==='AUTH'?'Private session ended':'Connection lost');
+    view={status,messages:[]};render();
+  }finally{if($('alerts').open)inbox();busy=false;}
+}
+if(demo){
+  view=demo;$('refresh').hidden=true;$('sample').hidden=false;$('enable').hidden=true;
+  $('notice').textContent='Sample notifications. The offline preview never sends alerts.';
+  $('bell').setAttribute('data-dot','');render();
+}else{
+  $('refresh').onclick=async()=>{$('refresh').disabled=true;await update();$('refresh').disabled=false;};
+  update();setInterval(update,60000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)update();});
+}
+</script>
+</body>
+</html>

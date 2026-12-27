@@ -30,7 +30,7 @@ function snapshot(root,date){
   }
   return {input,m,hash:sha(raw)};
 }
-export function inspectPaperOperations({directory,snapshotDirectory,now=new Date()}={}){
+export function inspectPaperOperations({directory,snapshotDirectory,now=new Date(),includeDashboard=false}={}){
   const out={schema:'project9-paper-operations-v1',checkedAt:now.toISOString(),status:'REVIEW_REQUIRED',issues:[],performance:null,...safety};
   try{
     need(typeof directory==='string'&&directory&&typeof snapshotDirectory==='string'&&snapshotDirectory,'Explicit roots required');
@@ -55,6 +55,7 @@ export function inspectPaperOperations({directory,snapshotDirectory,now=new Date
     const latestSnap=snapshot(data,latest);
     out.expectedThrough=expected;out.snapshotThrough=latest;out.evaluationFrom=cfg.evaluationFrom;out.model=cfg.model;
     out.lastAttempt=health.checkedAt;out.lastCycleStatus=health.status;
+    let dashboard;
     const ledgerRaw=stat(ledgerPath)?file(ledgerPath,64*1024*1024):null;
     let through=null;
     if(ledgerRaw){
@@ -67,6 +68,19 @@ export function inspectPaperOperations({directory,snapshotDirectory,now=new Date
       need(JSON.stringify(l.report)===JSON.stringify(replay),'Ledger differs from deterministic replay');
       const last=replay.daily.at(-1);
       out.performance={through,metrics:replay.metrics,cash:replay.paperState.cash,exposurePct:last.exposurePct,positions:replay.paperState.positions.map(p=>({pair:p.pair,units:p.units,entryDate:p.entryDate,liquidationValue:last.positions[p.pair].liquidationValue})),pending:replay.paperState.pending.length,simulatedEntries:replay.events.filter(e=>e.type==='ENTRY').length,halted:replay.controls.halted,haltDate:replay.controls.haltDate,reconciliationError:replay.controls.reconciliationError,curve:replay.daily.map(d=>({date:d.date,equity:d.equity,exposurePct:d.exposurePct})),closedTrades:replay.trades.map(t=>({pair:t.pair,entryDate:t.entryDate,exitDate:t.exitDate,netProfit:t.netProfit}))};
+      if(includeDashboard){
+        const {startingCapital,maxDrawdownPct,maxPortfolioExposure,feeBps,slippageBps,holdingBars}=replay.config;
+        const btc=old.input['BTC/USD'].slice(-replay.daily.length);
+        need(btc.every((b,i)=>b.date===replay.daily[i].date),'Benchmark date mismatch');
+        dashboard={
+          maxDrawdownPct,entryCapPct:maxPortfolioExposure*100,feeBps,slippageBps,holdingBars,
+          btc:btc.map(b=>startingCapital*b.close/btc[0].open),
+          pending:replay.paperState.pending.map(({pair,signalDate})=>({pair,signalDate})),
+          outlays:Object.fromEntries(replay.paperState.positions.map(p=>[p.pair,p.outlay])),
+          events:replay.events.filter(e=>['SIGNAL','ENTRY','EXIT','HALT','REJECT_ENTRY'].includes(e.type))
+            .map(({date,type,pair,reason,outlay,proceeds})=>({date,type,pair,reason,outlay,proceeds}))
+        };
+      }
     }
     // Verify health is a corresponding receipt, not an independent source of balances.
     if(health.status==='FAILED')out.issues.push('Last attempt failed; operator review or same-day retry required');
@@ -85,6 +99,7 @@ export function inspectPaperOperations({directory,snapshotDirectory,now=new Date
     // Detect publication races; this is a point-in-time read, not a distributed lock.
     need(!lockCheck()&&JSON.stringify(names())===JSON.stringify(listing)&&sha(file(cfgPath))===sha(cfgRaw)&&sha(file(healthPath))===sha(healthRaw)&& (ledgerRaw?stat(ledgerPath)&&sha(file(ledgerPath,64*1024*1024))===sha(ledgerRaw):!stat(ledgerPath)),'State changed during inspection; retry');
     out.status=out.issues.length?'REVIEW_REQUIRED':lag?'AWAITING_SCHEDULED_WINDOW':applicable?'HEALTHY':'WAITING_FOR_FIRST_COMPLETED_DAY';
+    if(includeDashboard&&out.status==='HEALTHY')out.dashboard=dashboard;
     return out;
   }catch(e){out.performance=null;out.issues.push(e.message);return out;}
 }
