@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,mkdirSync,readFileSync,existsSync,rmSync,writeFileSync,rmdirSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,readFileSync,existsSync,rmSync,writeFileSync,rmdirSync,readdirSync,statSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {runPaperCycle} from '../src/crypto-paper-cycle-v1.mjs';
 import {spawn,spawnSync} from 'node:child_process';
 import {once} from 'node:events';
-import {inspectPaperOperations,renderOperationsHtml} from '../src/crypto-paper-operations-v1.mjs';
+import {inspectPaperOperations} from '../src/crypto-paper-operations-v1.mjs';
 const DAY=86400,T=Date.parse('2026-12-27T00:00:00Z')/1000;
 const keys={XBTUSD:'XXBTZUSD',ETHUSD:'XETHZUSD',SOLUSD:'SOLUSD',XRPUSD:'XXRPZUSD',LINKUSD:'LINKUSD',LTCUSD:'XLTCZUSD',ADAUSD:'ADAUSD'};
 function setup(t){
@@ -102,4 +102,117 @@ print('RELEASED')
 `,b);
   assert.equal(worker.status,0,worker.stderr);
   assert.equal(worker.stdout,'HELD\nRELEASED\n');
+});
+
+import {pathToFileURL} from 'node:url';
+async function harness(t){
+  const b=setup(t), root=join(b.directory,'..'),reports=join(root,'reports');
+  const today=Math.floor(Date.now()/1000/DAY)*DAY;
+  const evaluationFrom=new Date((today-DAY)*1000).toISOString().slice(0,10);
+  await runPaperCycle({...options(b,today-DAY,{init:true}),evaluationFrom});
+  mkdirSync(reports,{mode:0o700});
+  const preload=join(root,'fixture.mjs');
+  // Test process only. Replace public HTTP before the worker module loads.
+  writeFileSync(preload,`
+    import fs from 'node:fs';
+    import {syncBuiltinESMExports} from 'node:module';
+    const T=${T}, DAY=${DAY}, keys=${JSON.stringify(keys)};
+    ${options.toString()}
+    const mock=options({},${today}).fetchImpl;
+    const marker=${JSON.stringify(join(root,'crashed'))};
+    function crash(){
+      if(fs.existsSync(marker)&&process.env.FAULT!=='repeat')return;
+      fs.writeFileSync(marker,'1');
+      process.kill(process.pid,'SIGKILL');
+    }
+    globalThis.fetch=async url=>{
+      if(process.env.FAULT==='fetch'||process.env.FAULT==='repeat')crash();
+      if(process.env.FAULT==='provider')throw Error('private-provider-detail');
+      return mock(url);
+    };
+    const original=fs.renameSync;
+    fs.renameSync=(a,b)=>{
+      original(a,b);
+      if(b.endsWith('/paper.json')&&process.env.FAULT==='commit'){
+        fs.copyFileSync(b,marker+'.checkpoint');
+        crash();
+      }
+    };
+    syncBuiltinESMExports();
+  `);
+  function invoke(fault='',args=['--confirm-permitted','--report-dir',reports,'--retry-crash']){
+    return spawnSync('python3',['-B','scripts/supervise-crypto-paper-v1.py',
+      '--cycle-dir',b.directory,'--snapshot-dir',b.snapshotDirectory,...args],
+      {cwd:new URL('..',import.meta.url),encoding:'utf8',timeout:45000,
+       env:{...process.env,NODE_OPTIONS:'--import='+pathToFileURL(preload).href,FAULT:fault}});
+  }
+  return {b,root,reports,invoke,ledger:join(b.directory,'paper/paper.json')};
+}
+test('real supervisor recovers a killed worker after ledger rename and verifies exact replay',linux,async t=>{
+  const {root,reports,invoke,ledger}=await harness(t);
+  const r=invoke('commit');
+  assert.equal(r.status,0,r.stderr+r.stdout);
+  const q=JSON.parse(r.stdout);
+  assert.equal(q.status,'OK');assert.equal(q.workerAttempts,2);
+  assert.equal(q.cycleStatus,'ALREADY_APPLIED');
+  assert.deepEqual(q.recoveredLocks,['cycle','paper']);
+  assert.match(r.stderr,/P9_PAPER_RECOVERED/);
+  assert.deepEqual(readFileSync(ledger),readFileSync(join(root,'crashed.checkpoint')));
+  const files=readdirSync(reports);assert.equal(files.length,1);
+  assert.deepEqual(read(reports,files[0]),q);
+  assert.equal(statSync(join(reports,files[0])).mode&0o077,0);
+  const check=invoke('provider',['--check-only']);
+  assert.equal(check.status,0,check.stderr);assert.equal(JSON.parse(check.stdout).status,'HEALTHY');
+  assert.equal(readdirSync(reports).length,1);
+});
+test('supervisor bounds retries, watchdog leaves locks alone and next call recovers',linux,async t=>{
+  const {b,invoke,ledger,reports}=await harness(t);
+  const r=invoke('repeat');assert.equal(r.status,2,r.stdout+r.stderr);
+  assert.equal(JSON.parse(r.stdout).workerAttempts,2);assert.match(r.stderr,/P9_PAPER_ALERT REVIEW_REQUIRED/);
+  assert.equal(existsSync(ledger),false);
+  const lock=join(b.directory,'.lock','owner.json'),original=readFileSync(lock);
+  const check=invoke('', ['--check-only']);
+  assert.equal(check.status,2);assert.match(check.stderr,/P9_PAPER_ALERT LOCKED_OR_INTERRUPTED/);
+  assert.deepEqual(readFileSync(lock),original);assert.equal(readdirSync(reports).length,1);
+  const recovered=invoke();assert.equal(recovered.status,0,recovered.stderr+recovered.stdout);
+  assert.equal(JSON.parse(recovered.stdout).cycleStatus,'PAPER_ADVANCED');
+  assert.equal(JSON.parse(recovered.stdout).workerAttempts,1);
+  assert.equal(readdirSync(reports).length,2);
+});
+test('ordinary provider rejection is never retried and alerts omit raw diagnostics',linux,async t=>{
+  const {invoke,ledger,reports}=await harness(t);
+  const r=invoke('provider');assert.equal(r.status,2);
+  assert.equal(JSON.parse(r.stdout).workerAttempts,1);assert.equal(existsSync(ledger),false);
+  assert.match(r.stderr,/P9_PAPER_ALERT/);
+  assert.doesNotMatch(r.stdout+r.stderr+readFileSync(join(reports,readdirSync(reports)[0]),'utf8'),/private-provider-detail/);
+  assert.equal(invoke('', ['--check-only','--retry-crash']).status,2);
+  assert.equal(invoke('', ['--report-dir',reports]).status,2);
+  assert.equal(readdirSync(reports).length,1);
+});
+test('ambiguous identities, reboot and invalid settings preserve every lock',linux,async t=>{
+  const {b,invoke,reports,ledger}=await harness(t);
+  const lock=join(b.directory,'.lock'),marker=join(lock,'owner.json');
+  mkdirSync(lock,{mode:0o700});
+  const r=py(`print(json.dumps(dict(schema="project9-managed-lock-v1",pid=2100000000,
+    start="1234",boot=m.boot(),pidNamespace=m.os.readlink("/proc/self/ns/pid"))))`,b);
+  const owner=JSON.parse(r.stdout);
+  const cfg=read(b.directory,'config.json');
+  for(const change of [{boot:'another-boot'},{pidNamespace:'unknown'},{pid:process.pid,start:'0'},{pid:true},{}]){
+    writeFileSync(marker,JSON.stringify({...owner,...change}),{mode:0o600});
+    if(!Object.keys(change).length)writeFileSync(join(b.directory,'config.json'),JSON.stringify({...cfg,realOrdersCreated:false}));
+    const before=readFileSync(marker),res=invoke('provider');
+    assert.equal(res.status,2);assert.equal(JSON.parse(res.stdout).workerAttempts,0);
+    assert.deepEqual(readFileSync(marker),before);
+  }
+  assert.equal(existsSync(ledger),false);assert.equal(readdirSync(reports).length,5);
+});
+test('unsafe receipt root and missed first day refuse to run',linux,async t=>{
+  const {b,invoke,ledger,reports}=await harness(t);
+  const res=invoke('provider',['--report-dir',b.directory,'--confirm-permitted']);
+  assert.equal(res.status,1);assert.match(res.stderr,/SUPERVISOR_REFUSED/);
+  const cfg=read(b.directory,'config.json');
+  writeFileSync(join(b.directory,'config.json'),JSON.stringify({...cfg,evaluationFrom:'2000-01-01'}));
+  const failure=invoke('provider');assert.equal(failure.status,2);
+  assert.equal(JSON.parse(failure.stdout).workerAttempts,0);assert.match(failure.stderr,/Missed initial day/);
+  assert.equal(existsSync(ledger),false);assert.equal(readdirSync(reports).length,1);
 });
