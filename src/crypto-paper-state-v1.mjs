@@ -1,5 +1,6 @@
 /** Local offline paper checkpoint. Recompute exact history; never dispatch orders. */
 import {mkdirSync,lstatSync,readFileSync,writeFileSync,openSync,closeSync,fsyncSync,renameSync,unlinkSync,rmdirSync} from 'node:fs';
+import {acquireCycleLock,releaseCycleLock} from './crypto-managed-lock-v1.mjs';
 import {join,resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {replayPaperPortfolioV1} from './crypto-portfolio-v4.mjs';
@@ -22,7 +23,7 @@ export function advancePaperCheckpoint({directory,input,options}){
   if(!ds.isDirectory()||(ds.mode&0o077)!==0)throw Error('Checkpoint directory must be a private real directory');
   const lock=join(dir,'.lock'),statePath=join(dir,'paper.json');
   // Never steal an orphan lock; owner must verify no writer before recovery.
-  try{mkdirSync(lock,{mode:0o700});}catch(e){if(e.code==='EEXIST')throw Error('Checkpoint locked; verify writer/recovery manually');throw e;}
+  try{acquireCycleLock(lock);}catch(e){if(e.code==='EEXIST')throw Error('Checkpoint locked; verify writer/recovery manually');throw e;}
   let tmp;
   try{
     const candidate=reportState(input,options);
@@ -52,6 +53,6 @@ export function advancePaperCheckpoint({directory,input,options}){
     return {status:previous?'ADVANCED':'INITIALIZED',report:candidate};
   }finally{
     if(tmp){try{unlinkSync(tmp);}catch(e){if(e.code!=='ENOENT')throw e;}}
-    rmdirSync(lock);
+    releaseCycleLock(lock);
   }
 }
