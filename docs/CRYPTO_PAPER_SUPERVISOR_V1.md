@@ -1,0 +1,15 @@
+# Paper supervisor V1 (Linux candidate, not installed)
+
+Paper only; NO_GO. Builds on frozen cycle V1 and its deterministic checkpoint. No changes to strategy, risk, journal format or historical data contracts. Existing unsupervised CLI keeps its legacy lock behavior. No scheduler changes or external alert transport.
+
+The supervisor takes nonblocking Linux advisory locks on permanent private sibling gate files for the canonical cycle and data roots, in stable order, inherited by its managed Node worker. Use one supervisor only; do not run legacy/manual writers concurrently. The dedicated managed worker adds process identity (PID, start ticks, boot ID, PID namespace) to its acquired directory locks. On a later invocation, the supervisor only reclaims a complete recognized marker whose recorded writer is no longer present with that identity, on the same boot and PID namespace. It refuses even one unknown lock, partial marker, unexpected staging artifact, live writer or missed prospective date. A power loss/new boot requires review. Never delete gate files. Root ownership, trusted local POSIX filesystem/parent directories, same UID and Linux PID namespace are required. No network filesystem or untrusted writers. A kill between lock mkdir and marker publication or between marker removal and rmdir remains a deliberate manual-review gap.
+
+Run only in a separately approved acceptance environment; the existing pinned VPS timer must not be pointed at this candidate until its independent acceptance and explicit service change approval.
+
+    umask 077
+    mkdir -m 700 /private/new-supervisor-reports
+    python3 scripts/supervise-crypto-paper-v1.py --cycle-dir /private/existing-cycle --snapshot-dir /private/existing-snapshots --report-dir /private/new-supervisor-reports --confirm-permitted
+
+Requires Linux, Python 3 standard library, supported patched Node on PATH, existing frozen config and authorized public data. No initialization, no changes to frozen parameters, no missed-day backfill. Report directory must be separate, canonical, private, and exist; ensure adequate disk space. Each attempted invocation with valid roots writes a private immutable JSON receipt (OK or REVIEW_REQUIRED) and returns 0/2 respectively. Invocation/receipt failures return 1. Logs include only coarse failure reasons; inspect existing cycle health and service journal. Report persistence isn't off-server alert delivery; monitoring scheduler and delivery are separate approval decisions. Unfinished receipt temp files are retained. A force-killed supervisor may not emit a receipt; independent read-only monitoring is still needed.
+
+Synthetic acceptance: actual child SIGKILL during acquisition; live and legacy locks refused; only complete dead-writer locks reclaimed; same-day retry and exact duplicate ledger bytes; kernel contention and inherited descriptor behavior; local failure receipt. Does not prove power-loss recovery, actual whole-supervisor crash timing, arbitrary interrupted staging, real-feed runtime, independent profitability or external alert delivery.
