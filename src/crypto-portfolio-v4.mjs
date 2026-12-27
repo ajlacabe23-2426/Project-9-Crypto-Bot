@@ -23,6 +23,16 @@ function momentum(b,i){
 export const PORTFOLIO_ENGINE='P9_MULTI_ASSET_PORTFOLIO_V4';
 
 export function backtestPortfolioV4(input,options={}){
+  return runPortfolio(input,options,false);
+}
+
+// Explicit paper-replay entry point: unlike a finite backtest, the last
+// completed signal must survive as an intent for the next completed session.
+export function replayPaperPortfolioV1(input,options={}){
+  return runPortfolio(input,options,true);
+}
+
+function runPortfolio(input,options,paperMode){
   const {completedThrough,evaluationFrom=null,evaluationThrough=completedThrough,
     sourceKind='ARCHIVE_UNVERIFIED',model='BREAKOUT',topN=2,minTrailingDollarVolume=0,startingCapital=10000,perAssetAllocation=.25,
     maxPortfolioExposure=.5,maxDrawdownPct=15,holdingBars=5,feeBps=10,slippageBps=10}=options;
@@ -44,6 +54,8 @@ export function backtestPortfolioV4(input,options={}){
   const start=evaluationFrom===null?WARMUP:clock.findIndex(b=>b.date===evaluationFrom);
   const end=clock.findIndex(b=>b.date===evaluationThrough);
   if(start<WARMUP||end<start)throw Error('Evaluation needs exact boundaries and warmup');
+  if(paperMode&&(end!==clock.length-1||evaluationThrough!==completedThrough))
+    throw Error('Paper replay requires exact completed prefix');
   let cash=startingCapital,peak=startingCapital,halted=false,haltDate=null,exposed=0,censoredSignals=0;
   const positions=new Map(),pending=new Map(),daily=[],trades=[],events=[];
   const valuation=(i,field)=>{
@@ -150,18 +162,18 @@ export function backtestPortfolioV4(input,options={}){
       const selected=model==='BREAKOUT'?candidates:candidates.slice(0,topN);
       for(const {p,score,annualVol,sizeScale} of selected){
         if(positions.has(p))continue;
-        if(i+holdingBars>end){censoredSignals++;continue;}
+        if(!paperMode&&i+holdingBars>end){censoredSignals++;continue;}
         pending.set(p,{signalIndex:i,signalDate:date,entryIndex:i+1,exitIndex:i+holdingBars,score,annualVol,sizeScale});
         events.push({type:'SIGNAL',pair:p,date,entryIndex:i+1,exitIndex:i+holdingBars,score,annualVol,sizeScale});
       }
     }
   }
-  if(positions.size||pending.size)throw Error('Unclosed portfolio state');
+  if(!paperMode&&(positions.size||pending.size))throw Error('Unclosed portfolio state');
   const profits=trades.map(t=>t.netProfit);
-  const reconciliationError=cash-startingCapital-sum(profits);
+  const reconciliationError=cash-startingCapital-sum(profits)+sum([...positions.values()].map(p=>p.outlay));
   if(!Number.isFinite(reconciliationError)||Math.abs(reconciliationError)>1e-8*Math.max(1,startingCapital,cash,sum(profits.map(Math.abs))))
     throw Error('Cash reconciliation failed');
-  return {schema:'project9-multi-asset-portfolio-v4',engine:PORTFOLIO_ENGINE,strategy:model==='BREAKOUT'?BREAKOUT_STRATEGY_ID:model,
+  return {schema:paperMode?'project9-offline-paper-replay-v1':'project9-multi-asset-portfolio-v4',engine:PORTFOLIO_ENGINE,strategy:model==='BREAKOUT'?BREAKOUT_STRATEGY_ID:model,
     returnContract:RETURN_CONTRACT,config:{sourceKind,model,universe:PAIRS,topN,minTrailingDollarVolume,annualVolatilityTarget:annualTarget,completedThrough,evaluationFrom:clock[start].date,
       evaluationThrough:clock[end].date,startingCapital,perAssetAllocation,maxPortfolioExposure,maxDrawdownPct,
       holdingBars,feeBps,slippageBps},
@@ -171,6 +183,8 @@ export function backtestPortfolioV4(input,options={}){
       rejectedEntries:events.filter(e=>e.type==='REJECT_ENTRY').length,
       maxObservedCloseExposurePct:Math.max(...daily.map(x=>x.exposurePct))},
     daily,trades,events,
+    ...(paperMode?{paperState:{completedThrough:evaluationThrough,cash,peak,halted,
+      positions:[...positions.values()],pending:[...pending].map(([pair,order])=>({pair,...order}))}}:{}),
     limitations:['Offline long-only daily simulation; no broker or execution connectivity',
       'Exposure limits apply at admission using opening liquidation NAV; existing positions may drift over caps',
       'Drawdown halt blocks new entries for the remainder of the evaluation; existing positions exit on their original schedule',
