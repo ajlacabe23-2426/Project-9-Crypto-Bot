@@ -6,7 +6,7 @@ import {replayIntervals} from './crypto-risk-v1.mjs';
 export const safety=Object.freeze({productionGate:'NO_GO',researchOnly:true,
   executionAllowed:false,realOrdersCreated:0,brokerConnected:false});
 const symbols={XBTUSD:'XXBTZUSD',ETHUSD:'XETHZUSD',ADAUSD:'ADAUSD',SOLUSD:'SOLUSD',
-  LINKUSD:'LINKUSD',LTCUSD:'LTCUSD',XRPUSD:'XXRPZUSD'};
+  LINKUSD:'LINKUSD',LTCUSD:'XLTCZUSD',XRPUSD:'XXRPZUSD'};
 const ticker=p=>p.replace('BTC','XBT').replace('/','');
 export const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 export const requireValue=(ok,reason)=>{if(!ok)throw Error(reason);};

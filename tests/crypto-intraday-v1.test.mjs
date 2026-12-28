@@ -20,13 +20,22 @@ const all=a=>Object.fromEntries(pairs.map(p=>[p,structuredClone(a)]));
 const q=(n,price=110)=>Array.from({length:n},(_,i)=>({time:start+900*i,open:price,
   high:price,low:price,close:price,volumeBaseUnits:2,count:1}));
 const play=(a,m=15,opt={})=>replayIntervals(one(seed),one(a),m,{...opts,...opt});
-const codes={'BTC/USD':'XXBTZUSD','ETH/USD':'XETHZUSD','XRP/USD':'XXRPZUSD'};
+const codes={'BTC/USD':'XXBTZUSD','ETH/USD':'XETHZUSD','XRP/USD':'XXRPZUSD',
+  'LTC/USD':'XLTCZUSD','LINK/USD':'LINKUSD','ADA/USD':'ADAUSD','SOL/USD':'SOLUSD'};
 function response(pair,n){
   const rows=q(n).map(b=>[b.time,'110','110','110','110','110','2',1]);
   rows.push([start+900*n,'9999','9999','9999','9999','9999','1',1]);
-  return {error:[],result:{last:start+(n-1)*900,[codes[pair]??pair.replace('/','')]:rows}};
+  return {error:[],result:{last:start+(n-1)*900,[codes[pair]]:rows}};
 }
 const noWait=async()=>{};
+test('Kraken OHLC result keys match all seven markets including XLTCZUSD',()=>{
+  assert.deepEqual(Object.keys(codes).sort(),[...pairs].sort());
+  for(const pair of pairs)assert.deepEqual(parseQuarters(response(pair,4),pair,start+3600),q(4));
+  const bad=response('LTC/USD',4);
+  bad.result.LTCUSD=bad.result.XLTCZUSD;
+  delete bad.result.XLTCZUSD;
+  assert.throws(()=>parseQuarters(bad,'LTC/USD',start+3600),/refused market/);
+});
 test('uncommitted prices never enter the tape, stale cursor, duplicate and malformed rows fail',()=>{
   const a=response('BTC/USD',4);
   assert.deepEqual(parseQuarters(a,'BTC/USD',start+3600),q(4));
