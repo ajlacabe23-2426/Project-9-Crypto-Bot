@@ -17,7 +17,7 @@ function check(path,dir=false){
   requireOk((dir?s.isDirectory():s.isFile()&&s.nlink===1&&s.size<=2000000)&&
     (s.mode&0o077)===0&&s.uid===process.getuid(),'Unsafe snapshot path');
 }
-export function compareSnapshot({snapshot,from,through,confirmPermitted=false,details=false}){
+export function readRiskSnapshot({snapshot,through,confirmPermitted=false}){
   requireOk(confirmPermitted===true,'Confirm permitted use of local snapshot');
   const root=resolve(snapshot);
   requireOk(realpathSync(root)===root,'Require canonical snapshot path');
@@ -41,6 +41,10 @@ export function compareSnapshot({snapshot,from,through,confirmPermitted=false,de
     requireOk(series.length===m.rows&&series.some(b=>b.date===end),'Invalid coverage');
     input[pair]=series.filter(x=>x.date<=end);
   }
+  return {input,end,manifestSha256:sha(raw)};
+}
+export function compareSnapshot({snapshot,from,through,confirmPermitted=false,details=false}){
+  const {input,end,manifestSha256}=readRiskSnapshot({snapshot,through,confirmPermitted});
   const options={evaluationFrom:from,completedThrough:end,sourceKind:'ARCHIVE_UNVERIFIED',model:'BREAKOUT'};
   requireOk(typeof from==='string'&&from.length===10,'Explicit start required');
   const {model,...common}=options;
@@ -62,7 +66,7 @@ export function compareSnapshot({snapshot,from,through,confirmPermitted=false,de
       protected:summary(replayRisk(input,{...common,...costs})),
       stress:summary(replayRisk(input,{...common,...costs,stressLow:true}))};
   }
-  return {schema:'project9-risk-comparison-v1',manifestSha256:sha(raw),...options,policy:POLICY,cases,...safe};
+  return {schema:'project9-risk-comparison-v1',manifestSha256,...options,policy:POLICY,cases,...safe};
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
   try{

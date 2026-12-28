@@ -25,6 +25,52 @@ function distance(b,i){
 }
 
 export function replayRisk(input,options={}){
+  return simulate(input,options);
+}
+
+// Only this adapter can supply intraday frames. Build the daily signal bars
+// from the same stream and never evaluate a partial UTC day as a signal.
+export function replayIntervals(seed,quarters,minutes,options={}){
+  need([15,60].includes(minutes),'Unsupported cadence');
+  const pairs=Object.keys(seed).sort(),stride=minutes/15;
+  need(pairs.length&&pairs.join()===Object.keys(quarters).sort().join(),'Calendar mismatch');
+  const start=Date.parse(seed[pairs[0]].at(-1).date+'T00:00:00Z')/1000+86400;
+  const n=quarters[pairs[0]].length;
+  need(n>=stride&&n<=366*96,'Invalid interval count');
+  const used=n-n%stride,frames={},input={};
+  const iso=t=>new Date(t*1000).toISOString();
+  const combine=rows=>({time:rows[0].time,open:rows[0].open,close:rows.at(-1).close,
+    low:Math.min(...rows.map(x=>x.low)),high:Math.max(...rows.map(x=>x.high)),
+    volumeBaseUnits:sum(rows.map(x=>x.volumeBaseUnits))});
+  for(const pair of pairs){
+    const a=quarters[pair];
+    need(a.length===n&&a.every((b,j)=>b.time===start+900*j&&
+      [b.open,b.high,b.low,b.close].every(positive)&&b.high>=Math.max(b.open,b.close)&&
+      b.low<=Math.min(b.open,b.close)&&Number.isFinite(b.volumeBaseUnits)&&b.volumeBaseUnits>=0),
+      'Invalid or missing quarter');
+    input[pair]=seed[pair].slice();
+    frames[pair]=[];
+    for(let j=0;j<used;j+=96){
+      const rows=a.slice(j,Math.min(used,j+96)),day=[];
+      for(let k=0;k<rows.length;k+=stride)day.push(combine(rows.slice(k,k+stride)));
+      frames[pair].push(day);
+      input[pair].push({...combine(rows),date:iso(rows[0].time).slice(0,10)});
+    }
+  }
+  const end=start+used*900;
+  const r=simulate(input,{...options,evaluationFrom:iso(start).slice(0,10),
+    completedThrough:iso(end-1).slice(0,10)},frames,minutes);
+  const partial=end%86400!==0;
+  const current=partial?r.daily.pop():null;
+  // A partial day has no daily return. Never annualize sub-day observations.
+  const metrics=r.daily.length?riskMetrics(r.startingCapital,r.daily.map(x=>x.equity),
+    r.trades.filter(t=>t.exitDate<=r.daily.at(-1).date).map(t=>t.netProfit),
+    r.daily.filter(x=>x.exposed).length):null;
+  return {...r,schema:'project9-intraday-replay-v1',minutes,metrics,current,
+    completedThrough:r.daily.at(-1)?.date??null,throughExclusive:iso(end),inputSha256:hash({seed,frames})};
+}
+
+function simulate(input,options,frames=null,minutes=1440){
   const {evaluationFrom,completedThrough,sourceKind,startingCapital=10000,
     feeBps=25,slippageBps=25,stressLow=false}=options;
   const allowed=['evaluationFrom','completedThrough','sourceKind','startingCapital','feeBps','slippageBps','stressLow'];
@@ -40,6 +86,7 @@ export function replayRisk(input,options={}){
     bars[p].length===clock.length&&clock.every((b,i)=>bars[p][i].date===b.date)),'Invalid calendar or warmup');
 
   const positions=new Map(),pending=new Map(),daily=[],events=[],trades=[];
+  let intervalDrawdownPct=0;
   const held=()=>[...positions.values()];
   let cash=startingCapital,peak=cash,previous=cash,weekBase=cash;
   let emergency=false,weekLock=false,streak=0,blockedThrough=-1;
@@ -48,110 +95,119 @@ export function replayRisk(input,options={}){
     const date=clock[i].date,dayBase=previous;
     if(new Date(date+'T00:00:00Z').getUTCDay()===1){weekBase=previous;weekLock=false;}
     let dayLock=false,exposed=positions.size>0;
-    const event=(type,data)=>events.push({date,type,...data});
-    const bar=p=>bars[p][i];
-    const mark=field=>{
-      const gross=sum(held().map(x=>proceeds(x,bar(x.pair)[field])));
-      need(positive(cash+gross)&&Number.isFinite(cash)&&cash>=0,'Invalid NAV');
-      return {gross,equity:cash+gross};
-    };
-    const blocked=()=>emergency||weekLock||dayLock||i<=blockedThrough;
-    const floor=()=>Math.max(dayBase*(1-P.day),weekBase*(1-P.week),peak*(1-P.emergency));
-    const exit=(pos,price,reason)=>{
-      const value=proceeds(pos,price),netProfit=value-pos.outlay;
-      need(positive(value)&&positions.delete(pos.pair),'Invalid exit');
-      cash+=value;
-      const overrun=Math.max(0,-netProfit-pos.riskBudget);
-      const trade={...pos,exitDate:date,exitPrice:price,reason,proceeds:value,netProfit,overrun};
-      trades.push(trade);
-      event('EXIT',{pair:pos.pair,price,reason,netProfit,overrun});
-      streak=netProfit<0?streak+1:0;
-      if(streak>=P.lossLimit){
-        blockedThrough=i+P.pauseDays;
-        event('COOLDOWN',{blockedThroughIndex:blockedThrough,losses:streak});
-        streak=0;
-      }
-    };
-    // Reference levels include all modeled exit costs. Marks cannot observe the intraday path.
-    const checkLimits=(field,phase)=>{
-      const {equity}=mark(field);
-      const hits=[];
-      if(!dayLock&&equity<=dayBase*(1-P.day)){dayLock=true;hits.push('DAY');}
-      if(!weekLock&&equity<=weekBase*(1-P.week)){weekLock=true;hits.push('WEEK');}
-      if(!emergency&&equity<=peak*(1-P.emergency)){emergency=true;hits.push('EMERGENCY');}
-      if(hits.length){
-        event('BREACH',{phase,equity,hits,peak,dayBase,weekBase});
-        for(const x of held())exit(x,bar(x.pair)[field],hits.at(-1));
-      }
-    };
+    const count=frames?frames[pairs[0]][i-start].length:1;
+    let close;
+    for(let k=0;k<count;k++){
+      const last=(k+1)*minutes===1440;
+      const bar=p=>frames?frames[p][i-start][k]:bars[p][i];
+      const stamp=frames?{intervalStart:bar(pairs[0]).time}:{};
+      const event=(type,data)=>events.push({date,...stamp,type,...data});
+      const mark=field=>{
+        const gross=sum(held().map(x=>proceeds(x,bar(x.pair)[field])));
+        need(positive(cash+gross)&&Number.isFinite(cash)&&cash>=0,'Invalid NAV');
+        return {gross,equity:cash+gross};
+      };
+      const blocked=()=>emergency||weekLock||dayLock||i<=blockedThrough;
+      const floor=()=>Math.max(dayBase*(1-P.day),weekBase*(1-P.week),peak*(1-P.emergency));
+      const exit=(pos,price,reason)=>{
+        const value=proceeds(pos,price),netProfit=value-pos.outlay;
+        need(positive(value)&&positions.delete(pos.pair),'Invalid exit');
+        cash+=value;
+        const overrun=Math.max(0,-netProfit-pos.riskBudget);
+        const trade={...pos,...stamp,exitDate:date,exitPrice:price,reason,proceeds:value,netProfit,overrun};
+        trades.push(trade);
+        event('EXIT',{pair:pos.pair,price,reason,netProfit,overrun});
+        streak=netProfit<0?streak+1:0;
+        if(streak>=P.lossLimit){
+          blockedThrough=i+P.pauseDays;
+          event('COOLDOWN',{blockedThroughIndex:blockedThrough,losses:streak});
+          streak=0;
+        }
+      };
+      // Reference levels include all modeled exit costs. Marks cannot observe the intraday path.
+      const checkLimits=(field,phase)=>{
+        const {equity}=mark(field);
+        if(frames)intervalDrawdownPct=Math.max(intervalDrawdownPct,100*(1-equity/peak));
+        const hits=[];
+        if(!dayLock&&equity<=dayBase*(1-P.day)){dayLock=true;hits.push('DAY');}
+        if(!weekLock&&equity<=weekBase*(1-P.week)){weekLock=true;hits.push('WEEK');}
+        if(!emergency&&equity<=peak*(1-P.emergency)){emergency=true;hits.push('EMERGENCY');}
+        if(hits.length){
+          event('BREACH',{phase,equity,hits,peak,dayBase,weekBase});
+          for(const x of held())exit(x,bar(x.pair)[field],hits.at(-1));
+        }
+      };
 
-    // At an adverse gap use the actual open, never the better, stale stop.
-    for(const x of held())if(bar(x.pair).open<=x.stop)exit(x,bar(x.pair).open,'GAP');
-    checkLimits('open','OPEN');
-    const {equity,gross}=mark('open');
-    const reserve=sum(held().map(x=>Math.max(0,proceeds(x,bar(x.pair).open)-proceeds(x,x.stop))));
-    const room=Math.max(0,equity-floor()-reserve);
-    const proposals=[];
-    for(const [pair,order] of pending){
-      const open=bar(pair).open,stop=open-order.distance;
-      if(blocked()||!positive(stop)||!(stop<open)){
-        event('REJECT',{pair,reason:blocked()?'LOCK':'INVALID_STOP'});
-        continue;
+      // At an adverse gap use the actual open, never the better, stale stop.
+      for(const x of held())if(bar(x.pair).open<=x.stop)exit(x,bar(x.pair).open,'GAP');
+      checkLimits('open','OPEN');
+      const {equity,gross}=mark('open');
+      const reserve=sum(held().map(x=>Math.max(0,proceeds(x,bar(x.pair).open)-proceeds(x,x.stop))));
+      const room=Math.max(0,equity-floor()-reserve);
+      const proposals=[];
+      for(const [pair,order] of pending){
+        const open=bar(pair).open,stop=open-order.distance;
+        if(blocked()||!positive(stop)||!(stop<open)){
+          event('REJECT',{pair,reason:blocked()?'LOCK':'INVALID_STOP'});
+          continue;
+        }
+        const {entryCashOutlay,exitCashProceeds}=modeledReturns(open,stop,costs);
+        const lossRate=1-exitCashProceeds/entryCashOutlay;
+        need(positive(lossRate)&&lossRate<=1,'Invalid unit risk');
+        const want=Math.min(equity*P.asset,equity*P.trade/lossRate);
+        proposals.push({...order,pair,open,stop,lossRate,entryCashOutlay,want});
       }
-      const {entryCashOutlay,exitCashProceeds}=modeledReturns(open,stop,costs);
-      const lossRate=1-exitCashProceeds/entryCashOutlay;
-      need(positive(lossRate)&&lossRate<=1,'Invalid unit risk');
-      const want=Math.min(equity*P.asset,equity*P.trade/lossRate);
-      proposals.push({...order,pair,open,stop,lossRate,entryCashOutlay,want});
-    }
-    pending.clear();
-    if(proposals.length){
-      const scale=Math.min(1,Math.max(0,Math.min(cash,equity*P.gross-gross))/sum(proposals.map(x=>x.want)),
-        room/sum(proposals.map(x=>x.want*x.lossRate)));
-      for(const x of proposals){
-        const outlay=x.want*scale,plannedLoss=outlay*x.lossRate;
-        if(!(outlay>equity*1e-12)){event('REJECT',{pair:x.pair,reason:'CAPACITY'});continue;}
-        const units=outlay/x.entryCashOutlay;
-        need(positive(units)&&positive(plannedLoss)&&plannedLoss<=equity*P.trade+1e-8&&
-          outlay<=equity*P.asset+1e-8&&!positions.has(x.pair),'Invalid admission');
-        const pos={pair:x.pair,signalDate:x.signalDate,entryDate:date,open:x.open,
-          stop:x.stop,initialStop:x.stop,units,outlay,plannedLoss,riskBudget:equity*P.trade,
-          exitIndex:i+P.holdingDays-1};
-        cash-=outlay;
-        positions.set(x.pair,pos);
-        event('ENTRY',{...pos,equity,room});
-        exposed=true;
+      pending.clear();
+      if(proposals.length){
+        const scale=Math.min(1,Math.max(0,Math.min(cash,equity*P.gross-gross))/sum(proposals.map(x=>x.want)),
+          room/sum(proposals.map(x=>x.want*x.lossRate)));
+        for(const x of proposals){
+          const outlay=x.want*scale,plannedLoss=outlay*x.lossRate;
+          if(!(outlay>equity*1e-12)){event('REJECT',{pair:x.pair,reason:'CAPACITY'});continue;}
+          const units=outlay/x.entryCashOutlay;
+          need(positive(units)&&positive(plannedLoss)&&plannedLoss<=equity*P.trade+1e-8&&
+            outlay<=equity*P.asset+1e-8&&!positions.has(x.pair),'Invalid admission');
+          const pos={pair:x.pair,signalDate:x.signalDate,entryDate:date,open:x.open,
+            stop:x.stop,initialStop:x.stop,units,outlay,plannedLoss,riskBudget:equity*P.trade,
+            exitIndex:i+P.holdingDays-1};
+          cash-=outlay;
+          positions.set(x.pair,pos);
+          event('ENTRY',{...pos,equity,room});
+          exposed=true;
+        }
+        need(sum(proposals.map(x=>x.want*x.lossRate))*scale<=room+1e-8&&
+          mark('open').gross<=Math.max(gross,equity*P.gross)+1e-8,'Aggregate limit exceeded');
+        checkLimits('open','AFTER_OPEN');
       }
-      need(sum(proposals.map(x=>x.want*x.lossRate))*scale<=room+1e-8&&
-        mark('open').gross<=Math.max(gross,equity*P.gross)+1e-8,'Aggregate limit exceeded');
-      checkLimits('open','AFTER_OPEN');
-    }
 
-    // Today's low can touch only a stop already set at the open or earlier.
-    for(const x of held()){
-      const b=bar(x.pair);
-      if(b.low<=x.stop)exit(x,stressLow?b.low:x.stop,x.stop>x.initialStop?'TRAIL':'STOP');
-      else if(i===x.exitIndex)exit(x,b.close,'TIME');
-    }
-    checkLimits('close','CLOSE');
-    const close=mark('close');
-    previous=close.equity;
-    peak=Math.max(peak,previous);
-    for(const x of held()){
-      const next=bar(x.pair).close-distance(bars[x.pair],i);
-      if(next>x.stop&&next<bar(x.pair).close){
-        event('TRAIL_NEXT_OPEN',{pair:x.pair,prior:x.stop,stop:next});
-        x.stop=next;
+      // The current interval low can touch only a stop already set at the open or earlier.
+      for(const x of held()){
+        const b=bar(x.pair);
+        if(b.low<=x.stop)exit(x,stressLow?b.low:x.stop,x.stop>x.initialStop?'TRAIL':'STOP');
+        else if(last&&i===x.exitIndex)exit(x,b.close,'TIME');
       }
-    }
-    if(!emergency&&i+1>blockedThrough){
-      for(const pair of pairs){
-        if(positions.has(pair))continue;
-        const b=bars[pair];
-        if(classifyDailyBreakoutAt(b,i).signal==='HISTORICAL_BREAKOUT'){
-          const order={pair,signalDate:date,distance:distance(b,i)};
-          pending.set(pair,order);
-          event('SIGNAL',order);
+      checkLimits('close','CLOSE');
+      close=mark('close');
+      previous=close.equity;
+      peak=Math.max(peak,previous);
+      for(const x of held()){
+        const next=bar(x.pair).close-distance(bars[x.pair],last?i:i-1);
+        if(next>x.stop&&next<bar(x.pair).close){
+          event('TRAIL_NEXT_OPEN',{pair:x.pair,prior:x.stop,stop:next});
+          x.stop=next;
+        }
+      }
+      if(last&&!emergency&&i+1>blockedThrough){
+        for(const pair of pairs){
+          if(positions.has(pair))continue;
+          const b=bars[pair];
+          const signal=classifyDailyBreakoutAt(b,i);
+          if(frames)event('SCREEN',{pair,...signal});
+          if(signal.signal==='HISTORICAL_BREAKOUT'){
+            const order={pair,signalDate:date,distance:distance(b,i)};
+            pending.set(pair,order);
+            event('SIGNAL',order);
+          }
         }
       }
     }
@@ -163,7 +219,8 @@ export function replayRisk(input,options={}){
   need(Math.abs(error)<1e-8*startingCapital,'Ledger mismatch');
   return {schema:'project9-crypto-risk-v1',policy:P,sourceKind,startingCapital,costs,stressLow,
     evaluationFrom,completedThrough,inputSha256:hash(bars),daily,events,trades,
-    metrics:riskMetrics(startingCapital,daily.map(x=>x.equity),profits,daily.filter(x=>x.exposed).length),
+    metrics:frames?null:riskMetrics(startingCapital,daily.map(x=>x.equity),profits,daily.filter(x=>x.exposed).length),
+    ...(frames?{intervalDrawdownPct}:{}),
     state:{cash,peak,emergency,weekLock,weekBase,blockedThrough,streak,positions:held(),pending:[...pending.values()]},
     researchOnly:true,executionAllowed:false,realOrdersCreated:0,brokerConnected:false,productionGate:'NO_GO'};
 }
