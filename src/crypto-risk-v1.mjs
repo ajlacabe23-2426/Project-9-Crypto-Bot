@@ -70,7 +70,25 @@ export function replayIntervals(seed,quarters,minutes,options={}){
     completedThrough:r.daily.at(-1)?.date??null,throughExclusive:iso(end),inputSha256:hash({seed,frames})};
 }
 
-function simulate(input,options,frames=null,minutes=1440){
+// Daily experiments only. The operational entry points above take no filter.
+export function replayEntryStudy(input,options,rule){
+  need(['CONTROL','TREND','VOLUME'].includes(rule),'Unknown entry study');
+  return {...simulate(input,options,null,1440,rule),entryStudy:rule};
+}
+function confirms(b,i,rule){
+  if(rule==='TREND'){
+    // Sign of SMA50(t) - SMA50(t-10), cancelling the shared 40 days.
+    const total=end=>sum(b.slice(end-10,end).map(x=>x.close));
+    return total(i+1)>total(i-49);
+  }
+  if(rule==='VOLUME'){
+    const previous=sum(b.slice(i-20,i).map(x=>x.volumeBaseUnits));
+    return previous>0&&b[i].volumeBaseUnits>previous/20;
+  }
+  return true;
+}
+
+function simulate(input,options,frames=null,minutes=1440,rule='CONTROL'){
   const {evaluationFrom,completedThrough,sourceKind,startingCapital=10000,
     feeBps=25,slippageBps=25,stressLow=false}=options;
   const allowed=['evaluationFrom','completedThrough','sourceKind','startingCapital','feeBps','slippageBps','stressLow'];
@@ -204,6 +222,10 @@ function simulate(input,options,frames=null,minutes=1440){
           const signal=classifyDailyBreakoutAt(b,i);
           if(frames)event('SCREEN',{pair,...signal});
           if(signal.signal==='HISTORICAL_BREAKOUT'){
+            if(!confirms(b,i,rule)){
+              event('FILTERED',{pair,rule});
+              continue;
+            }
             const order={pair,signalDate:date,distance:distance(b,i)};
             pending.set(pair,order);
             event('SIGNAL',order);
