@@ -7,6 +7,7 @@ import {pathToFileURL} from 'node:url';
 import {assertPatchedNodeRuntime} from '../src/runtime-security.mjs';
 import {readDashboard,createMonitor} from '../src/crypto-dashboard-v1.mjs';
 
+import {makeReader} from './crypto-health-v2.mjs';
 const page=readFileSync(new URL('../src/crypto-dashboard-v1.html',import.meta.url),'utf8');
 const script=page.split('<script>')[1].split('</script>')[0];
 const hash=createHash('sha256').update(script).digest('base64');
@@ -39,8 +40,9 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
   try{
     assertPatchedNodeRuntime();
     const {values:v}=parseArgs({strict:true,allowPositionals:false,options:{
-      'cycle-dir':{type:'string'},'snapshot-dir':{type:'string'}}});
+      'cycle-dir':{type:'string'},'snapshot-dir':{type:'string'},trial:{type:'string'},health:{type:'string'}}});
     const roots={directory:v['cycle-dir'],snapshotDirectory:v['snapshot-dir']};
+    if(v.trial||v.health)Object.assign(roots,{trial:v.trial,health:v.health});
     for(const path of Object.values(roots)){
       if(!path||realpathSync(path)!==path)throw Error();
       const s=lstatSync(path);
@@ -48,15 +50,15 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
     }
     if(!process.stdout.isTTY)throw Error();
     let view;
-    const poll=createMonitor(()=>readDashboard(roots),kind=>console.error('P9_PAPER_EVENT',kind));
+    const poll=createMonitor(roots.trial?makeReader(roots):()=>readDashboard(roots),kind=>console.error('P9_PAPER_EVENT',kind));
     const refresh=()=>{try{view=poll();}catch{view=null;console.error('P9_PAPER_ALERT INSPECTION_FAILED');}};
     const {server,key}=createDashboardServer(()=>view);
-    server.on('error',()=>{console.error('Dashboard unavailable. Check local port 9179.');process.exitCode=1;});
-    server.listen(9179,'127.0.0.1',()=>{
+    server.on('error',()=>{console.error('Dashboard unavailable. Check the loopback port.');process.exitCode=1;});
+    server.listen(roots.trial?9189:9179,'127.0.0.1',()=>{
       refresh();
       setInterval(refresh,60000).unref();
       console.log('Private paper view · keep this link secret · Ctrl+C to stop');
-      console.log('http://127.0.0.1:9179/#'+key);
+      console.log('http://127.0.0.1:'+server.address().port+'/#'+key);
     });
   }catch{console.error('Use a private terminal, patched Node and two owned private absolute directories.');process.exitCode=1;}
 }

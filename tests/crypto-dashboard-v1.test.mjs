@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,mkdirSync,readFileSync,rmSync,writeFileSync,rmdirSync} from 'node:fs';
+import {realpathSync,mkdtempSync,mkdirSync,readFileSync,rmSync,writeFileSync,rmdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {runPaperCycle} from '../src/crypto-paper-cycle-v1.mjs';
@@ -9,7 +9,7 @@ import {once} from 'node:events';
 const DAY=86400,T=Date.parse('2026-12-27T00:00:00Z')/1000;
 const keys={XBTUSD:'XXBTZUSD',ETHUSD:'XETHZUSD',SOLUSD:'SOLUSD',XRPUSD:'XXRPZUSD',LINKUSD:'LINKUSD',LTCUSD:'XLTCZUSD',ADAUSD:'ADAUSD'};
 function setup(t){
-  const root=mkdtempSync(join(tmpdir(),'p9-cycle-')),directory=join(root,'cycle'),snapshotDirectory=join(root,'snapshots');mkdirSync(snapshotDirectory,{mode:0o700});
+  const root=realpathSync(mkdtempSync(join(tmpdir(),'p9-cycle-'))),directory=join(root,'cycle'),snapshotDirectory=join(root,'snapshots');mkdirSync(snapshotDirectory,{mode:0o700});
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   return {directory,snapshotDirectory,confirmPermitted:true};
 }
@@ -99,6 +99,14 @@ test('dashboard CLI refuses live switches and missing arguments',()=>{
   }
 });
 
+import {runStudy,outcomes} from '../scripts/crypto-study-v2.mjs';
+test('study consumes the seven-market cycle snapshot with unmodified file hashes',async t=>{
+  const b=setup(t);
+  await runPaperCycle(options(b,T,{init:true}));
+  const result=runStudy(join(b.snapshotDirectory,'daily-2026-12-26'));
+  assert.equal(result.holdout.through,'2026-12-26');
+  assert.equal(result.syntheticDrill.length,2);
+});
 const chrome=['google-chrome','chromium','chromium-browser'].find(bin=>
   spawnSync(bin,['--version'],{timeout:3000,encoding:'utf8'}).status===0);
 test('Chromium renders synthetic overview, narrow journal, keyboard chart and local inbox',
@@ -107,6 +115,12 @@ test('Chromium renders synthetic overview, narrow journal, keyboard chart and lo
   await runPaperCycle({...options(b,T,{init:true}),model:'MOMENTUM'});
   for(let i=1;i<=7;i++)await runPaperCycle(options(b,T+i*DAY));
   const r=readDashboard(b,at(7));
+  r.research=runStudy(join(b.snapshotDirectory,'daily-'+r.snapshotThrough));
+  r.health={flags:[],history:[{at:+at(7),flags:[]}],at:+at(7)};
+  r.portfolio.stats=outcomes(r.portfolio.trades);
+  r.trial={status:'CURRENT',accounts:[15,60].map(minutes=>({minutes,equity:10000,exposure:0,
+    positions:[],events:[],open:0,pending:0,closed:0,screens:[{pair:'BTC/USD',checks:{}}],
+    limits:[{name:'Day',used:0,cap:100}],throughExclusive:r.checkedAt}))};
   r.messages=[{kind:'DAY_COMPLETE',id:1,at:r.checkedAt,detail:r.portfolio.through}];
   const page=readFileSync(new URL('../src/crypto-dashboard-v1.html',import.meta.url),'utf8')
     .replace('/*SAMPLE*/null',()=>JSON.stringify(r).replaceAll('<','\\u003c'));
@@ -126,6 +140,12 @@ test('Chromium renders synthetic overview, narrow journal, keyboard chart and lo
       $('asset').value='BTC/USD';$('asset').dispatchEvent(new Event('change',{bubbles:true}));
       document.querySelector('[data-tab=events]').click();fits();
       check($('body').innerText.includes('BTC')&&!$('body').innerText.includes('ETH ·'),'filter');
+      document.querySelector('nav [data-page=risk]').click();fits();
+      document.querySelector('[data-cadence="60"]').click();fits();
+      check(cadence===60&&$('body').innerText.includes('no new high'),'risk');
+      document.querySelector('nav [data-page=study]').click();fits();
+      document.querySelector('[data-cost="50"]').click();fits();
+      check(cost===50&&$('body').innerText.includes('Final 90d'),'study');
       $('bell').click();check($('alerts').open&&$('messages').innerText.includes('Daily cycle complete'),'inbox');
       $('close').click();
       view={status:'REVIEW_REQUIRED'};render();check(!document.querySelector('table'),'redact');
