@@ -34,7 +34,7 @@ export function readDashboard(roots,now=new Date()){
 
 // Each server process observes transitions, never backfills historical trade alerts.
 export function createMonitor(read,emit=()=>{}){
-  let prev,through,halted=false,locks=0,sequence=0;
+  let alertKey,throughTrial,prev,through,halted=false,locks=0,sequence=0;
   const messages=[];
   function add(kind,at,detail=''){
     const event={id:++sequence,kind,at,detail};
@@ -44,6 +44,22 @@ export function createMonitor(read,emit=()=>{}){
   }
   return ()=>{
     const view=read(),p=view.portfolio,at=view.checkedAt;
+    if(view.health){
+      const key=view.health.flags.join(', ');
+      if(key!==alertKey&&(key||alertKey))add(key?'OPS_ALERT':'RECOVERED',at,key);
+      alertKey=key;
+      if(view.trial.asOf){
+        for(const a of view.trial.accounts){
+          for(const e of a.events.slice().reverse()){
+            const end=Date.parse(e.at)+a.minutes*60000;
+            const prior=throughTrial?.[a.minutes];
+            if(prior&&end>prior&&['ENTRY','EXIT','BREACH','REJECT','COOLDOWN'].includes(e.type))
+              add('RISK_EVENT',at,[a.minutes+'m',e.type,e.pair,e.reason].filter(Boolean).join(' · '));
+          }
+        }
+        throughTrial=Object.fromEntries(view.trial.accounts.map(a=>[a.minutes,Date.parse(a.throughExclusive)]));
+      }
+    }
     locks=view.status==='LOCKED_OR_INTERRUPTED'?locks+1:0;
     if(locks===1)return {...view,messages:[...messages]};
     if(view.status!==prev){
