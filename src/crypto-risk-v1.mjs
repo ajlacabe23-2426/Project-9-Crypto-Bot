@@ -9,13 +9,16 @@ export const POLICY=Object.freeze({
   trade:.005,day:.01,week:.03,emergency:.05,asset:.10,gross:.30,
   atrDays:14,atrMultiple:2,holdingDays:5,lossLimit:3,pauseDays:3
 });
-const P=POLICY;
+// This alternative is only selectable through the isolated daily study below.
+export const CONSERVATIVE_STUDY=Object.freeze({
+  ...POLICY,trade:.0025,day:.005,week:.02,emergency:.03,asset:.05,gross:.15
+});
 const sum=a=>a.reduce((x,y)=>x+y,0);
 const need=(ok,msg)=>{if(!ok)throw Error(msg);};
 const positive=x=>Number.isFinite(x)&&x>0;
 const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 
-function distance(b,i){
+function distance(b,i,P){
   let tr=0;
   for(let j=i-P.atrDays+1;j<=i;j++){
     const prev=b[j-1].close;
@@ -26,6 +29,11 @@ function distance(b,i){
 
 export function replayRisk(input,options={}){
   return simulate(input,options);
+}
+
+export function replayConservativeStudy(input,options={}){
+  return {...simulate(input,options,null,1440,'CONTROL',CONSERVATIVE_STUDY),
+    schema:'project9-conservative-daily-study-v1'};
 }
 
 // Only this adapter can supply intraday frames. Build the daily signal bars
@@ -88,7 +96,7 @@ function confirms(b,i,rule){
   return true;
 }
 
-function simulate(input,options,frames=null,minutes=1440,rule='CONTROL'){
+function simulate(input,options,frames=null,minutes=1440,rule='CONTROL',P=POLICY){
   const {evaluationFrom,completedThrough,sourceKind,startingCapital=10000,
     feeBps=25,slippageBps=25,stressLow=false}=options;
   const allowed=['evaluationFrom','completedThrough','sourceKind','startingCapital','feeBps','slippageBps','stressLow'];
@@ -209,7 +217,7 @@ function simulate(input,options,frames=null,minutes=1440,rule='CONTROL'){
       previous=close.equity;
       peak=Math.max(peak,previous);
       for(const x of held()){
-        const next=bar(x.pair).close-distance(bars[x.pair],last?i:i-1);
+        const next=bar(x.pair).close-distance(bars[x.pair],last?i:i-1,P);
         if(next>x.stop&&next<bar(x.pair).close){
           event('TRAIL_NEXT_OPEN',{pair:x.pair,prior:x.stop,stop:next});
           x.stop=next;
@@ -226,7 +234,7 @@ function simulate(input,options,frames=null,minutes=1440,rule='CONTROL'){
               event('FILTERED',{pair,rule});
               continue;
             }
-            const order={pair,signalDate:date,distance:distance(b,i)};
+            const order={pair,signalDate:date,distance:distance(b,i,P)};
             pending.set(pair,order);
             event('SIGNAL',order);
           }
