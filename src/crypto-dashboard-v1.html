@@ -121,11 +121,21 @@ function riskPage(r){
       '<div class="ops"><b>Adverse fills · '+fmt(a.stressEquity)+(a.stressHalted?' · Halted':'')+'</b><span>Overruns · '+a.overruns+' normal / '+a.stressOverruns+' adverse</span></div>';
     if(a.positions.length)html+=labTable(['Position','Mark','Stop','Initial risk','Reserved'],a.positions.map(p=>[p.pair,p.price,p.stop.toFixed(6),fmt(p.planned),fmt(p.reserved)]));
     html+='</section><section class="panel lab mt"><div class="row"><h2>Entry decisions</h2><span class="sub">'+date(a.lastDailyScreen,true)+' UTC</span></div>';
-    html+=a.screens.length?labTable(['Market','Close','50-day mean','Prior 20-day high','Decision'],a.screens.map(s=>{
-      const why=[!s.checks.above50DayAverage?'below or at mean':'',!s.checks.brokePrior20DayHigh?'no new high':''].filter(Boolean);
-      return [s.pair,s.lastCompletedClose,s.average50,s.prior20DayHigh,why.length?'Hold · '+why.join(', '):'Breakout · queue for next open'];
-    })):'<p class="empty">No new eligible market screen.</p>';
-    html+='<p class="sub">Both conditions must pass at the daily close. Open holdings and locked sessions can skip screening. Entries still require capacity at the next open.</p></section><section class="panel lab mt"><h2>Decision history · latest 100</h2>';
+    const actions={MEAN50:'Below or at mean',HIGH20:'No new 20-day high',BOTH:'Both tests failed',
+      QUEUED:'Queued for next open',FILLED:'Filled at next open',LOCK:'Risk lock at open',
+      CAPACITY:'No capacity at open',INVALID_STOP:'Invalid stop at open',COOLDOWN:'Loss cooldown',
+      HELD:'Already held',HALTED:'Emergency halt',UNSCREENED:'No screen',REVIEW:'Review needed'};
+    const level=(price,delta)=>price==null?'—':price+' ('+pct(delta,true)+')';
+    html+=a.decisions?.length?labTable(['Market','Decision','Close','50-day mean','Prior 20-day high','10-day test only'],
+      a.decisions.map(d=>[d.pair,actions[d.action]||'Review needed',d.close??'—',level(d.mean,d.vsMean),
+        level(d.high,d.vsHigh),d.passes10==null?'—':d.passes10?'Pass':'Fail'])):
+      a.screens?.length?labTable(['Market','Close','50-day mean','Prior 20-day high','Decision'],a.screens.map(s=>{
+        const why=[!s.checks.above50DayAverage?'below or at mean':'',!s.checks.brokePrior20DayHigh?'no new high':''].filter(Boolean);
+        return [s.pair,s.lastCompletedClose,s.average50,s.prior20DayHigh,why.length?'Hold · '+why.join(', '):'Breakout · check history for fill'];
+      })):'<p class="empty">No verified daily screen available.</p>';
+    const faded=a.decisions?.filter(d=>d.faded).map(d=>d.pair);
+    if(faded?.length)html+='<p class="sub"><b>'+esc(faded.join(', '))+'</b> cleared the prior 20-day high at a 15-minute close but fell back by the daily close.</p>';
+    html+='<p class="sub">Entries require a daily close above both levels. Percentages show the close relative to each level, rounded. The 10-day test keeps the mean rule and changes only the prior high. It cannot queue a trade.</p></section><section class="panel lab mt"><h2>Decision history · latest 100</h2>';
     html+=a.events.length?labTable(['UTC','Market','Action','Reason','Stop','Planned loss','Net P/L','Overrun'],a.events.map(e=>[date(e.at)+' '+time(e.at),e.pair||'Portfolio',nice(e.type),nice(e.reason)||({SIGNAL:'Both daily tests passed',ENTRY:'Queued breakout sized at open',TRAIL_NEXT_OPEN:'Raised volatility stop',COOLDOWN:'Three consecutive losses'}[e.type]||'—'),e.stop?.toFixed(6)??'—',fmt(e.plannedLoss),fmt(e.netProfit,true),fmt(e.overrun)])):'<p class="empty">No trade or risk events yet.</p>';
   }
   const hist=r.health.history;

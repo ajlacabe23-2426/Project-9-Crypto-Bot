@@ -10,6 +10,7 @@ import {assertPatchedNodeRuntime} from '../src/runtime-security.mjs';
 import {verifiedTrial} from './watch-crypto-intraday-v1.mjs';
 import {outcomes,runStudy} from './crypto-study-v2.mjs';
 import {modeledReturns} from '../src/research-return-contract.mjs';
+import {intervalDecisions} from '../src/crypto-entry-decisions-v1.mjs';
 import {summarize} from '../src/crypto-intraday-v1.mjs';
 
 export function classifyAge(end,ms){
@@ -42,6 +43,7 @@ export function projectTrial(state,ms){
       .map(({type,pair,reason,hits,intervalStart,netProfit,overrun,plannedLoss,stop})=>({
         type,pair,reason:reason??hits?.join(' + '),at:new Date(intervalStart*1000).toISOString(),netProfit,overrun,plannedLoss,stop}));
     base.accounts.push({...snapshot.accounts[k],minutes:+k,...outcomes(r.trades),positions,events,screens,limits,
+      decisions:intervalDecisions(r,state),
       reserved:reserve,exposure:100*mark.gross/mark.equity,perTrade:mark.equity*r.policy.trade,
       available:blocked?0:headroom,blocked,stressOverruns:a.stress.trades.filter(t=>t.overrun>1e-8).length});
   }
