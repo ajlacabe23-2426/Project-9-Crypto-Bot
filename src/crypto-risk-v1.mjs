@@ -60,19 +60,30 @@ export function earlierBreakout(b,i,signal){
 
 // Offline only. The cadence is the native source resolution, never upsampled.
 export function replayTimingStudy(seed,frames,minutes,options,arm){
+  return timingReplay(seed,frames,minutes,options,arm,0);
+}
+
+// Fixed research-only reserve: a hypothetical execution 2% below the stop.
+// Neither existing entry points nor caller options select this experiment.
+export const STOP_SHOCK_BPS=200;
+export function replayBufferedTimingStudy(seed,frames,minutes,options,arm){
+  need(['DAILY','GUARDED'].includes(arm)&&minutes===15,'Unsupported buffer study');
+  return timingReplay(seed,frames,minutes,options,arm,STOP_SHOCK_BPS);
+}
+function timingReplay(seed,frames,minutes,options,arm,stopShockBps){
   need(timingRules.includes(arm)&&Object.hasOwn(seed,'BTC/USD'),'Unknown timing study or missing benchmark');
   const rule=arm==='DAILY'?'CONTROL':'TIMING_'+arm;
-  const r=intervals(seed,frames,minutes,options,rule,minutes);
+  const r=intervals(seed,frames,minutes,options,rule,minutes,stopShockBps);
   // Fail the entire comparison on an unpriced modeled entry. Never use the
   // entry bar's eventual volume to grant another market extra buying power.
   for(const e of r.events)if(e.type==='ENTRY'){
     const index=(e.intervalStart-frames[e.pair][0].time)/(minutes*60);
     need(frames[e.pair][index].volumeBaseUnits>0,'No opening print for entry');
   }
-  return {...r,schema:'project9-paper-timing-v1',timingStudy:arm};
+  return {...r,schema:'project9-paper-timing-v1',timingStudy:arm,...(stopShockBps?{stopShockBps}:{})};
 }
 
-function intervals(seed,quarters,minutes,options,rule,resolution=15){
+function intervals(seed,quarters,minutes,options,rule,resolution=15,stopShockBps=0){
   need([15,60].includes(minutes),'Unsupported cadence');
   const pairs=Object.keys(seed).sort(),stride=minutes/resolution;
   const dayBars=1440/resolution,step=resolution*60;
@@ -102,7 +113,7 @@ function intervals(seed,quarters,minutes,options,rule,resolution=15){
   }
   const end=start+used*step;
   const r=simulate(input,{...options,evaluationFrom:iso(start).slice(0,10),
-    completedThrough:iso(end-1).slice(0,10)},frames,minutes,rule);
+    completedThrough:iso(end-1).slice(0,10)},frames,minutes,rule,POLICY,null,stopShockBps);
   const partial=end%86400!==0;
   const current=partial?r.daily.pop():null;
   // A partial day has no daily return. Never annualize sub-day observations.
@@ -131,13 +142,14 @@ function confirms(b,i,rule){
   return true;
 }
 
-function simulate(input,options,frames=null,minutes=1440,rule='CONTROL',P=POLICY,screens=null){
+function simulate(input,options,frames=null,minutes=1440,rule='CONTROL',P=POLICY,screens=null,stopShockBps=0){
   const {evaluationFrom,completedThrough,sourceKind,startingCapital=10000,
     feeBps=25,slippageBps=25,stressLow=false}=options;
   const allowed=['evaluationFrom','completedThrough','sourceKind','startingCapital','feeBps','slippageBps','stressLow'];
   need(Object.keys(options).every(k=>allowed.includes(k))&&positive(startingCapital)&&
     ['SYNTHETIC','ARCHIVE_UNVERIFIED'].includes(sourceKind)&&typeof stressLow==='boolean','Invalid settings');
   const costs={feeBps,slippageBps};
+  const reservePrice=stop=>stopShockBps?stop*(1-stopShockBps/10000):stop;
   modeledReturns(1,1,costs);
   const pairs=Object.keys(input??{}).sort();
   need(pairs.length&&pairs.every(p=>SUPPORTED_PAIRS.includes(p)),'Invalid universe');
@@ -209,7 +221,7 @@ function simulate(input,options,frames=null,minutes=1440,rule='CONTROL',P=POLICY
       for(const x of held())if(bar(x.pair).open<=x.stop)exit(x,bar(x.pair).open,'GAP');
       checkLimits('open','OPEN');
       const {equity,gross}=mark('open');
-      const reserve=sum(held().map(x=>Math.max(0,proceeds(x,bar(x.pair).open)-proceeds(x,x.stop))));
+      const reserve=sum(held().map(x=>Math.max(0,proceeds(x,bar(x.pair).open)-proceeds(x,reservePrice(x.stop)))));
       const room=Math.max(0,equity-floor()-reserve);
       const proposals=[];
       for(const [pair,order] of pending){
@@ -228,20 +240,23 @@ function simulate(input,options,frames=null,minutes=1440,rule='CONTROL',P=POLICY
         const {entryCashOutlay,exitCashProceeds}=modeledReturns(open,stop,costs);
         const lossRate=1-exitCashProceeds/entryCashOutlay;
         need(positive(lossRate)&&lossRate<=1,'Invalid unit risk');
-        const want=Math.min(equity*P.asset,equity*P.trade/lossRate);
-        proposals.push({...order,pair,open,stop,lossRate,entryCashOutlay,want});
+        const bufferedRate=stopShockBps?1-modeledReturns(open,reservePrice(stop),costs).exitCashProceeds/entryCashOutlay:lossRate;
+        need(bufferedRate>=lossRate&&bufferedRate<=1,'Invalid buffered risk');
+        const want=Math.min(equity*P.asset,equity*P.trade/bufferedRate);
+        proposals.push({...order,pair,open,stop,lossRate,bufferedRate,entryCashOutlay,want});
       }
       if(proposals.length){
         const scale=Math.min(1,Math.max(0,Math.min(cash,equity*P.gross-gross))/sum(proposals.map(x=>x.want)),
-          room/sum(proposals.map(x=>x.want*x.lossRate)));
+          room/sum(proposals.map(x=>x.want*x.bufferedRate)));
         for(const x of proposals){
-          const outlay=x.want*scale,plannedLoss=outlay*x.lossRate;
+          const outlay=x.want*scale,plannedLoss=outlay*x.lossRate,bufferedLoss=outlay*x.bufferedRate;
           if(!(outlay>equity*1e-12)){event('REJECT',{pair:x.pair,reason:'CAPACITY'});continue;}
           const units=outlay/x.entryCashOutlay;
           need(positive(units)&&positive(plannedLoss)&&plannedLoss<=equity*P.trade+1e-8&&
-            outlay<=equity*P.asset+1e-8&&!positions.has(x.pair),'Invalid admission');
+            bufferedLoss<=equity*P.trade+1e-8&&outlay<=equity*P.asset+1e-8&&!positions.has(x.pair),'Invalid admission');
           const pos={pair:x.pair,signalDate:x.signalDate,entryDate:date,open:x.open,
             stop:x.stop,initialStop:x.stop,units,outlay,plannedLoss,riskBudget:equity*P.trade,
+            ...(stopShockBps?{bufferedStop:reservePrice(x.stop),bufferedLoss}:{}),
             ...(timing?{entryTime:stamp.intervalStart,signalTime:x.observedAt}:{}),
             exitIndex:i+P.holdingDays-1};
           cash-=outlay;
@@ -249,7 +264,7 @@ function simulate(input,options,frames=null,minutes=1440,rule='CONTROL',P=POLICY
           event('ENTRY',{...pos,equity,room});
           exposed=true;
         }
-        need(sum(proposals.map(x=>x.want*x.lossRate))*scale<=room+1e-8&&
+        need(sum(proposals.map(x=>x.want*x.bufferedRate))*scale<=room+1e-8&&
           mark('open').gross<=Math.max(gross,equity*P.gross)+1e-8,'Aggregate limit exceeded');
         checkLimits('open','AFTER_OPEN');
       }
