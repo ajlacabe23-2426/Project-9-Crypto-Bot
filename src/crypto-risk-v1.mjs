@@ -1,4 +1,5 @@
 /** Separate, deterministic, long-only daily paper replay. No order or storage API. */
+import {timingRules,dailyLevels,observed} from './crypto-timing-rules-v1.mjs';
 import {createHash} from 'node:crypto';
 import {validateDailyBars,riskMetrics} from './crypto-backtest-v2.mjs';
 import {SUPPORTED_PAIRS} from './crypto-portfolio-v4.mjs';
@@ -57,13 +58,28 @@ export function earlierBreakout(b,i,signal){
   return {high10,passes10:signal.checks.above50DayAverage&&b[i].close>high10};
 }
 
-function intervals(seed,quarters,minutes,options,rule){
+// Offline only. The cadence is the native source resolution, never upsampled.
+export function replayTimingStudy(seed,frames,minutes,options,arm){
+  need(timingRules.includes(arm)&&Object.hasOwn(seed,'BTC/USD'),'Unknown timing study or missing benchmark');
+  const rule=arm==='DAILY'?'CONTROL':'TIMING_'+arm;
+  const r=intervals(seed,frames,minutes,options,rule,minutes);
+  // Fail the entire comparison on an unpriced modeled entry. Never use the
+  // entry bar's eventual volume to grant another market extra buying power.
+  for(const e of r.events)if(e.type==='ENTRY'){
+    const index=(e.intervalStart-frames[e.pair][0].time)/(minutes*60);
+    need(frames[e.pair][index].volumeBaseUnits>0,'No opening print for entry');
+  }
+  return {...r,schema:'project9-paper-timing-v1',timingStudy:arm};
+}
+
+function intervals(seed,quarters,minutes,options,rule,resolution=15){
   need([15,60].includes(minutes),'Unsupported cadence');
-  const pairs=Object.keys(seed).sort(),stride=minutes/15;
+  const pairs=Object.keys(seed).sort(),stride=minutes/resolution;
+  const dayBars=1440/resolution,step=resolution*60;
   need(pairs.length&&pairs.join()===Object.keys(quarters).sort().join(),'Calendar mismatch');
   const start=Date.parse(seed[pairs[0]].at(-1).date+'T00:00:00Z')/1000+86400;
   const n=quarters[pairs[0]].length;
-  need(n>=stride&&n<=366*96,'Invalid interval count');
+  need(n>=stride&&n<=366*dayBars,'Invalid interval count');
   const used=n-n%stride,frames={},input={};
   const iso=t=>new Date(t*1000).toISOString();
   const combine=rows=>({time:rows[0].time,open:rows[0].open,close:rows.at(-1).close,
@@ -71,20 +87,20 @@ function intervals(seed,quarters,minutes,options,rule){
     volumeBaseUnits:sum(rows.map(x=>x.volumeBaseUnits))});
   for(const pair of pairs){
     const a=quarters[pair];
-    need(a.length===n&&a.every((b,j)=>b.time===start+900*j&&
+    need(a.length===n&&a.every((b,j)=>b.time===start+step*j&&
       [b.open,b.high,b.low,b.close].every(positive)&&b.high>=Math.max(b.open,b.close)&&
       b.low<=Math.min(b.open,b.close)&&Number.isFinite(b.volumeBaseUnits)&&b.volumeBaseUnits>=0),
       'Invalid or missing quarter');
     input[pair]=seed[pair].slice();
     frames[pair]=[];
-    for(let j=0;j<used;j+=96){
-      const rows=a.slice(j,Math.min(used,j+96)),day=[];
+    for(let j=0;j<used;j+=dayBars){
+      const rows=a.slice(j,Math.min(used,j+dayBars)),day=[];
       for(let k=0;k<rows.length;k+=stride)day.push(combine(rows.slice(k,k+stride)));
       frames[pair].push(day);
       input[pair].push({...combine(rows),date:iso(rows[0].time).slice(0,10)});
     }
   }
-  const end=start+used*900;
+  const end=start+used*step;
   const r=simulate(input,{...options,evaluationFrom:iso(start).slice(0,10),
     completedThrough:iso(end-1).slice(0,10)},frames,minutes,rule);
   const partial=end%86400!==0;
@@ -130,6 +146,8 @@ function simulate(input,options,frames=null,minutes=1440,rule='CONTROL',P=POLICY
   need(start>=90&&clock.at(-1).date===completedThrough&&pairs.every(p=>
     bars[p].length===clock.length&&clock.every((b,i)=>bars[p][i].date===b.date)),'Invalid calendar or warmup');
 
+  const timing=rule.startsWith('TIMING_')?rule.slice(7):null;
+  const intraday=timing&&timing!=='LAG';
   const positions=new Map(),pending=new Map(),daily=[],events=[],trades=[];
   let intervalDrawdownPct=0;
   const held=()=>[...positions.values()];
@@ -140,6 +158,10 @@ function simulate(input,options,frames=null,minutes=1440,rule='CONTROL',P=POLICY
     const date=clock[i].date,dayBase=previous;
     if(new Date(date+'T00:00:00Z').getUTCDay()===1){weekBase=previous;weekLock=false;}
     let dayLock=false,exposed=positions.size>0;
+    // Freeze the lines at midnight. No OHLC field from the current day goes into them.
+    const levels=intraday?new Map(pairs.map(pair=>[pair,
+      dailyLevels(bars,i,timing,pair,distance(bars[pair],i-1,P))])):null;
+    const attempted=intraday?new Set([...positions.keys(),...pending.keys()]):null;
     const count=frames?frames[pairs[0]][i-start].length:1;
     let close;
     for(let k=0;k<count;k++){
@@ -191,10 +213,17 @@ function simulate(input,options,frames=null,minutes=1440,rule='CONTROL',P=POLICY
       const room=Math.max(0,equity-floor()-reserve);
       const proposals=[];
       for(const [pair,order] of pending){
+        if(timing&&stamp.intervalStart<order.due&&!blocked())continue;
+        pending.delete(pair);
         const open=bar(pair).open,stop=open-order.distance;
         if(blocked()||!positive(stop)||!(stop<open)){
           event('REJECT',{pair,reason:blocked()?'LOCK':'INVALID_STOP'});
           continue;
+        }
+        if(timing){
+          need(stamp.intervalStart===order.due,'Expired research signal');
+          const reason=intraday&&open<=order.level?'FADED':intraday&&open>order.ceiling?'EXTENDED':null;
+          if(reason){event('REJECT',{pair,reason});continue;}
         }
         const {entryCashOutlay,exitCashProceeds}=modeledReturns(open,stop,costs);
         const lossRate=1-exitCashProceeds/entryCashOutlay;
@@ -202,7 +231,6 @@ function simulate(input,options,frames=null,minutes=1440,rule='CONTROL',P=POLICY
         const want=Math.min(equity*P.asset,equity*P.trade/lossRate);
         proposals.push({...order,pair,open,stop,lossRate,entryCashOutlay,want});
       }
-      pending.clear();
       if(proposals.length){
         const scale=Math.min(1,Math.max(0,Math.min(cash,equity*P.gross-gross))/sum(proposals.map(x=>x.want)),
           room/sum(proposals.map(x=>x.want*x.lossRate)));
@@ -214,6 +242,7 @@ function simulate(input,options,frames=null,minutes=1440,rule='CONTROL',P=POLICY
             outlay<=equity*P.asset+1e-8&&!positions.has(x.pair),'Invalid admission');
           const pos={pair:x.pair,signalDate:x.signalDate,entryDate:date,open:x.open,
             stop:x.stop,initialStop:x.stop,units,outlay,plannedLoss,riskBudget:equity*P.trade,
+            ...(timing?{entryTime:stamp.intervalStart,signalTime:x.observedAt}:{}),
             exitIndex:i+P.holdingDays-1};
           cash-=outlay;
           positions.set(x.pair,pos);
@@ -242,7 +271,26 @@ function simulate(input,options,frames=null,minutes=1440,rule='CONTROL',P=POLICY
           x.stop=next;
         }
       }
-      if(last&&!emergency&&i+1>blockedThrough){
+      if(timing&&blocked()){
+        for(const pair of pending.keys())event('REJECT',{pair,reason:'LOCK'});
+        pending.clear();
+      }
+      if(intraday){
+        // A high is evidence of a crossing only after its interval is known.
+        // Wait a further complete interval for the collector before any simulated fill.
+        if(!blocked())for(const pair of pairs){
+          if(attempted.has(pair)||positions.has(pair)||pending.has(pair))continue;
+          const {level,ceiling,distance:width,filter}=levels.get(pair);
+          const current=bar(pair);
+          if(!current.volumeBaseUnits||!observed(timing,k,minutes,current,level))continue;
+          attempted.add(pair);
+          if(filter){event('FILTERED',{pair,reason:filter});continue;}
+          const observedAt=stamp.intervalStart+minutes*60;
+          const order={pair,signalDate:date,level,ceiling,distance:width,observedAt,due:observedAt+minutes*60};
+          pending.set(pair,order);
+          event('SIGNAL',order);
+        }
+      }else if(last&&!emergency&&i+1>blockedThrough){
         for(const pair of pairs){
           if(positions.has(pair))continue;
           const b=bars[pair];
@@ -257,6 +305,10 @@ function simulate(input,options,frames=null,minutes=1440,rule='CONTROL',P=POLICY
               continue;
             }
             const order={pair,signalDate:date,distance:distance(b,i,P)};
+            if(timing==='LAG'){
+              order.observedAt=stamp.intervalStart+minutes*60;
+              order.due=order.observedAt+minutes*60;
+            }
             pending.set(pair,order);
             event('SIGNAL',order);
           }
