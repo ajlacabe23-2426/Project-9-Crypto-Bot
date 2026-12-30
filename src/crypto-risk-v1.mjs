@@ -39,6 +39,25 @@ export function replayConservativeStudy(input,options={}){
 // Only this adapter can supply intraday frames. Build the daily signal bars
 // from the same stream and never evaluate a partial UTC day as a signal.
 export function replayIntervals(seed,quarters,minutes,options={}){
+  return intervals(seed,quarters,minutes,options,'CONTROL');
+}
+
+// Fixed research adapters. No operational option can select the earlier signal.
+export function replayEarlyIntervals(seed,quarters,minutes,options={}){
+  return {...intervals(seed,quarters,minutes,options,'EARLY'),schema:'project9-early-interval-study-v1'};
+}
+export function replayOpportunityPair(input,options){
+  const screens=[];
+  const control=simulate(input,options,null,1440,'CONTROL',POLICY,screens);
+  const early=simulate(input,options,null,1440,'EARLY');
+  return {control,screens,early:{...early,schema:'project9-early-daily-study-v1'}};
+}
+export function earlierBreakout(b,i,signal){
+  const high10=Math.max(...b.slice(i-10,i).map(x=>x.high));
+  return {high10,passes10:signal.checks.above50DayAverage&&b[i].close>high10};
+}
+
+function intervals(seed,quarters,minutes,options,rule){
   need([15,60].includes(minutes),'Unsupported cadence');
   const pairs=Object.keys(seed).sort(),stride=minutes/15;
   need(pairs.length&&pairs.join()===Object.keys(quarters).sort().join(),'Calendar mismatch');
@@ -67,7 +86,7 @@ export function replayIntervals(seed,quarters,minutes,options={}){
   }
   const end=start+used*900;
   const r=simulate(input,{...options,evaluationFrom:iso(start).slice(0,10),
-    completedThrough:iso(end-1).slice(0,10)},frames,minutes);
+    completedThrough:iso(end-1).slice(0,10)},frames,minutes,rule);
   const partial=end%86400!==0;
   const current=partial?r.daily.pop():null;
   // A partial day has no daily return. Never annualize sub-day observations.
@@ -96,7 +115,7 @@ function confirms(b,i,rule){
   return true;
 }
 
-function simulate(input,options,frames=null,minutes=1440,rule='CONTROL',P=POLICY){
+function simulate(input,options,frames=null,minutes=1440,rule='CONTROL',P=POLICY,screens=null){
   const {evaluationFrom,completedThrough,sourceKind,startingCapital=10000,
     feeBps=25,slippageBps=25,stressLow=false}=options;
   const allowed=['evaluationFrom','completedThrough','sourceKind','startingCapital','feeBps','slippageBps','stressLow'];
@@ -228,8 +247,11 @@ function simulate(input,options,frames=null,minutes=1440,rule='CONTROL',P=POLICY
           if(positions.has(pair))continue;
           const b=bars[pair];
           const signal=classifyDailyBreakoutAt(b,i);
-          if(frames)event('SCREEN',{pair,...signal});
-          if(signal.signal==='HISTORICAL_BREAKOUT'){
+          if(screens)screens.push({pair,...signal,...earlierBreakout(b,i,signal)});
+          const early=rule==='EARLY'?earlierBreakout(b,i,signal):null;
+          if(frames)event('SCREEN',early?{pair,...signal,...early,signal20:signal.signal,
+            signal:early.passes10?'HISTORICAL_BREAKOUT':'NO_BREAKOUT'}:{pair,...signal});
+          if(early?early.passes10:signal.signal==='HISTORICAL_BREAKOUT'){
             if(!confirms(b,i,rule)){
               event('FILTERED',{pair,rule});
               continue;

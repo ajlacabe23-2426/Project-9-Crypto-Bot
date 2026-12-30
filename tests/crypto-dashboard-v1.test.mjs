@@ -120,6 +120,8 @@ test('Chromium renders synthetic overview, narrow journal, keyboard chart and lo
   r.portfolio.stats=outcomes(r.portfolio.trades);
   r.trial={status:'CURRENT',accounts:[15,60].map(minutes=>({minutes,equity:10000,exposure:0,
     positions:[],events:[],open:0,pending:0,closed:0,screens:[{pair:'BTC/USD',checks:{}}],
+    decisions:minutes===15?[{pair:'BTC/USD',action:'HIGH20',close:105,mean:100,high:110,
+      vsMean:5,vsHigh:-4.54545,passes10:true,faded:true},{pair:'ETH/USD',action:'CAPACITY'}]:undefined,
     limits:[{name:'Day',used:0,cap:100}],throughExclusive:r.checkedAt}))};
   r.messages=[{kind:'DAY_COMPLETE',id:1,at:r.checkedAt,detail:r.portfolio.through}];
   const page=readFileSync(new URL('../src/crypto-dashboard-v1.html',import.meta.url),'utf8')
@@ -141,6 +143,8 @@ test('Chromium renders synthetic overview, narrow journal, keyboard chart and lo
       document.querySelector('[data-tab=events]').click();fits();
       check($('body').innerText.includes('BTC')&&!$('body').innerText.includes('ETH ·'),'filter');
       document.querySelector('nav [data-page=risk]').click();fits();
+      const decisions=$('body').innerText;
+      check(['No new 20-day high','+5.00%','-4.55%','Pass','No capacity at open','fell back'].every(x=>decisions.includes(x)),'entry decisions');
       document.querySelector('[data-cadence="60"]').click();fits();
       check(cadence===60&&$('body').innerText.includes('no new high'),'risk');
       document.querySelector('nav [data-page=study]').click();fits();
