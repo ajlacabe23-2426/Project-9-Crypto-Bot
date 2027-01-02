@@ -1,0 +1,2 @@
+# Python >=3.9; this offline research candidate uses the standard library only.
+# No third-party packages are needed or installed.

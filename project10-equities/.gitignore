@@ -1,0 +1,17 @@
+# Never track local keys, licensed market history, or private output.
+.env
+.env.*
+!.env.example
+.data/
+data/
+logs/
+results/
+*.csv
+*.json
+*.log
+*.sqlite*
+*.db
+__pycache__/
+.cache/
+.venv/
+venv/
